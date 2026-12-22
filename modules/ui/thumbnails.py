@@ -1,9 +1,7 @@
-import shutil
-
 from PySide6.QtCore import QObject, QProcess, Signal
 from PySide6.QtGui import QPixmap
 
-from modules.core.ffmpeg import thumbnail_args
+from modules.core.ffmpeg import find_ffmpeg, thumbnail_args
 
 
 class Thumbnails(QObject):
@@ -18,7 +16,7 @@ class Thumbnails(QObject):
         self.tried = set()
         self.queue = []
         self.current = None
-        self.ffmpeg = shutil.which("ffmpeg")
+        self.ffmpeg = find_ffmpeg()
         self.process = QProcess(self)
         self.process.finished.connect(self.finished)
 

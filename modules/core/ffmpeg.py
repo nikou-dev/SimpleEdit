@@ -1,3 +1,15 @@
+import os
+import sys
+from pathlib import Path
+
+
+def find_ffmpeg():
+    """The one installed with the app, or else from PATH. shutil.which would try the video's folder first."""
+    for folder in (Path(sys.executable).parent, *os.get_exec_path()):
+        if Path(folder, "ffmpeg.exe").is_file():
+            return str(Path(folder, "ffmpeg.exe"))
+
+
 def ffmpeg_args(source, ranges, audio_tracks, output):
     args = ["-y", "-nostdin", "-loglevel", "error", "-progress", "pipe:1"]
     for start, end in ranges:

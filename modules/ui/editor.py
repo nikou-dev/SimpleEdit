@@ -1,5 +1,4 @@
 import os
-import shutil
 from pathlib import Path
 
 from PySide6.QtCore import QProcess, Qt, QUrl
@@ -9,7 +8,7 @@ from PySide6.QtMultimediaWidgets import QVideoWidget
 from PySide6.QtWidgets import QFileDialog, QLabel, QMessageBox, QProgressDialog, QVBoxLayout, QWidget
 
 from modules.core.cuts import Cuts
-from modules.core.ffmpeg import ffmpeg_args
+from modules.core.ffmpeg import ffmpeg_args, find_ffmpeg
 from modules.ui.settings import SettingsDialog, load_keys
 from modules.ui.timeline import Timeline
 from modules.ui.toolbar import Toolbar
@@ -178,9 +177,9 @@ class Editor(QWidget):
         if not ranges:
             QMessageBox.warning(self, "SimpleEdit", "Everything is removed, so there is nothing to export.")
             return
-        ffmpeg = shutil.which("ffmpeg")
+        ffmpeg = find_ffmpeg()
         if not ffmpeg:
-            QMessageBox.critical(self, "SimpleEdit", "ffmpeg was not found on PATH.")
+            QMessageBox.critical(self, "SimpleEdit", "ffmpeg was not found.")
             return
         name, _ = QFileDialog.getSaveFileName(
             self, "Export", str(self.path.with_name(self.path.stem + "_edit.mp4")), "MP4 video (*.mp4)")

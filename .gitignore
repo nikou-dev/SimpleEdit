@@ -1,12 +1,22 @@
+# Python
 __pycache__/
 
-# Test clips and exports
-*.mp4
+# The build environment, program and installer (see README.md)
+/dist/
+
+# Leftovers from compiling SimpleEditMenu.dll (the DLL itself is needed)
+*.obj
+*.lib
+*.exp
 
 # Created by Windows when the menu package is installed
 microsoft.system.package.metadata/
 
-# Leftovers from building SimpleEditMenu.dll (the DLL itself is needed)
-*.obj
-*.lib
-*.exp
+# Test clips and exports
+*.mp4
+*.mkv
+*.mov
+*.avi
+*.webm
+*.m4v
+*.wmv
