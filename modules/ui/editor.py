@@ -1,22 +1,36 @@
 import os
 from pathlib import Path
 
-from PySide6.QtCore import QFile, QProcess, Qt, QUrl
+from PySide6.QtCore import QByteArray, QFile, QFileDevice, QFileInfo, QIODevice, QProcess, Qt, QTimer, QUrl
 from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtMultimedia import QAudioOutput, QMediaMetaData, QMediaPlayer
-from PySide6.QtMultimediaWidgets import QVideoWidget
-from PySide6.QtWidgets import QFileDialog, QLabel, QMessageBox, QProgressDialog, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (QApplication, QFileDialog, QHBoxLayout, QLabel, QMessageBox, QProgressDialog,
+                               QVBoxLayout, QWidget)
 
 from modules.core.cuts import Cuts
 from modules.core.ffmpeg import ffmpeg_args, find_ffmpeg
-from modules.ui.settings import SettingsDialog, load_keys, load_theme
-from modules.ui.theme import color, set_theme
+from modules.ui.export_dialog import ExportDialog
+from modules.ui.settings import SettingsDialog, load_keys, load_options, save
+from modules.ui.theme import color, set_theme, tint_title_bar
 from modules.ui.timeline import Timeline
 from modules.ui.toolbar import Toolbar
+from modules.ui.video import Video
+from modules.ui.volume import Volume
+
+OUT_OF_SYNC = 80  # ms that audio tracks may be apart
 
 
 def timecode(ms):
     return f"{ms // 60000:02}:{ms // 1000 % 60:02}.{ms % 1000:03}"
+
+
+def copy_dates(dates, path):
+    """Give the file the created and modified dates that were read from another one."""
+    file = QFile(str(path))
+    if file.open(QIODevice.ReadWrite):
+        for kind, date in dates.items():
+            file.setFileTime(date, kind)
+        file.close()
 
 
 class Editor(QWidget):
@@ -25,14 +39,19 @@ class Editor(QWidget):
         self.path = Path(path)
         self.cuts = None
         self.last = 0  # the latest position, to notice when playback runs out of a clip
-        self.setWindowTitle(f"{self.path.name} - SimpleEdit")
+        self.next_path = None  # another video that was opened meanwhile
+        self.options = load_options()
         self.resize(1000, 700)
+        self.restoreGeometry(QByteArray.fromBase64(self.options["window"].encode()))
 
-        video = QVideoWidget()
+        self.video = Video()
+        self.video.set_ambient(self.options["ambient"])
         self.player = QMediaPlayer(self)
         self.audio = QAudioOutput(self)
         self.player.setAudioOutput(self.audio)
-        self.player.setVideoOutput(video)
+        self.player.setVideoOutput(self.video.output)
+        self.others = []  # the player only plays one audio track, so every other one gets its own
+        self.settling = QTimer(self, singleShot=True, interval=400)  # gives them time to follow a jump
         self.timeline = Timeline(self.path)
 
         actions = {
@@ -42,7 +61,7 @@ class Editor(QWidget):
             "Split": lambda: self.edit(self.cuts.split, self.player.position()),
             "Remove / Restore": lambda: self.edit(self.cuts.toggle, *self.timeline.targets()),
             "Show / Hide removed": self.toggle_hidden,
-            "Export": self.export,
+            "Export": lambda: self.export(),
             "Undo": self.undo,
             "Redo": self.redo,
             "Previous clip": self.previous_clip,
@@ -66,17 +85,23 @@ class Editor(QWidget):
         self.buttons = self.toolbar.buttons
         self.time = self.toolbar.time
         self.result = QLabel()
-        self.set_enabled(False)
+        self.volume = Volume(self.options["volume"], self.options["muted"])
+        self.volume.changed.connect(self.apply_volume)
+        self.apply_volume()
         self.keys = load_keys()
         self.apply_keys()
         self.apply_theme()
         QGuiApplication.styleHints().colorSchemeChanged.connect(self.apply_theme)
 
         layout = QVBoxLayout(self)
-        layout.addWidget(video, 1)
+        layout.addWidget(self.video, 1)
         layout.addWidget(self.toolbar)
         layout.addWidget(self.timeline)
-        layout.addWidget(self.result, alignment=Qt.AlignRight)
+        bottom = QHBoxLayout()
+        bottom.addWidget(self.volume)
+        bottom.addStretch()
+        bottom.addWidget(self.result)
+        layout.addLayout(bottom)
 
         self.timeline.seek.connect(self.go)
         self.timeline.split.connect(lambda pos: self.edit(self.cuts.split, pos))
@@ -89,17 +114,68 @@ class Editor(QWidget):
         self.player.durationChanged.connect(self.loaded)
         self.player.positionChanged.connect(self.moved)
         self.player.mediaStatusChanged.connect(self.ended)
-        self.player.playingChanged.connect(
-            lambda playing: self.toolbar.set_icon("Play / Pause", "pause" if playing else "play"))
+        self.player.playingChanged.connect(self.playing_changed)
         self.player.errorOccurred.connect(
             lambda _, message: QMessageBox.critical(self, "SimpleEdit", f"Can't play this video:\n{message}"))
         self.open_video()
 
     def open_video(self):
+        if not self.cuts:
+            self.setWindowTitle(f"{self.path.name} - SimpleEdit")
+            self.timeline.open(self.path)
+            self.video.clear()
+            self.set_enabled(False)
         self.player.setSource(QUrl.fromLocalFile(str(self.path.resolve())))
         self.player.pause()  # shows the first frame
 
+    def close_video(self):
+        """Let go of the file."""
+        self.timeline.stop()
+        for player in (self.player, *self.others):
+            player.setSource(QUrl())
+        for player in self.others:
+            player.deleteLater()
+        self.others = []
+
+    def open_other(self, path):
+        """Another video was opened while this window was already there."""
+        self.setWindowState(self.windowState() & ~Qt.WindowMinimized)
+        self.raise_()
+        self.activateWindow()
+        self.next_path = Path(path)
+        self.open_next()
+
+    def open_next(self):
+        path = self.next_path
+        if not path:
+            return
+        if QApplication.activeModalWidget() or QApplication.activePopupWidget() or self.timeline.busy():
+            QTimer.singleShot(300, self.open_next)  # first let the user finish that
+            return
+        self.next_path = None
+        if path != self.path.resolve():
+            if self.cuts and self.cuts.clips != self.saved:
+                self.export(path)
+            else:
+                self.open_file(path)
+
+    def open_file(self, path):
+        self.close_video()
+        self.path = path
+        self.cuts = None
+        self.last = 0
+        self.open_video()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        tint_title_bar(self)
+
     def closeEvent(self, event):
+        try:
+            save(volume=self.volume.slider.value(), muted=self.volume.muted,
+                 window=bytes(self.saveGeometry().toBase64()).decode())
+        except OSError:
+            pass  # not worth keeping the window open for
         self.timeline.stop()
         super().closeEvent(event)
 
@@ -114,25 +190,79 @@ class Editor(QWidget):
         self.toolbar.show_keys(self.keys)
 
     def open_settings(self):
-        dialog = SettingsDialog(self.keys, load_theme(), self)
+        dialog = SettingsDialog(self.keys, self.options, self)
         if dialog.exec():
             self.keys = dialog.keys()
             self.apply_keys()
-            set_theme(dialog.theme.currentText())
+            self.options.update(dialog.options())
+            set_theme(self.options["theme"])
+            if self.video.ambient != self.options["ambient"]:
+                self.video.set_ambient(self.options["ambient"])
+
+    def apply_volume(self):
+        for player in (self.player, *self.others):
+            player.audioOutput().setVolume(self.volume.slider.value() / 100)
+            player.audioOutput().setMuted(self.volume.muted)
 
     def apply_theme(self):
         """Also runs when Windows switches between light and dark."""
         self.toolbar.apply_theme()
+        self.volume.apply_theme()
+        tint_title_bar(self)
         self.result.setStyleSheet(f"color: {color('faint text').name()};")
         self.timeline.update()
 
     def loaded(self, duration):
-        if duration > 0 and not self.cuts:
+        if duration <= 0:
+            return
+        tracks = len(self.player.audioTracks())
+        if not self.others:
+            self.others = [self.track_player(i) for i in range(tracks) if i != self.player.activeAudioTrack()]
+            self.apply_volume()
+        if not self.cuts:
             self.cuts = Cuts(duration)
+            self.saved = self.cuts.clips[:]  # what is not lost when another video is opened
             self.timeline.set_cuts(self.cuts)
-            self.timeline.show_audio(bool(self.player.audioTracks()))
+            self.timeline.show_audio(tracks)
             self.set_enabled(True)
             self.moved(0)
+
+    def track_player(self, track):
+        """Plays one more audio track along with the video."""
+        player = QMediaPlayer(self)
+        player.setAudioOutput(QAudioOutput(player))
+
+        def pick_track(status):
+            if status == QMediaPlayer.LoadedMedia:
+                player.setActiveVideoTrack(-1)
+                player.setActiveAudioTrack(track)
+
+        player.mediaStatusChanged.connect(pick_track)
+        player.setSource(self.player.source())
+        return player
+
+    def play_others(self, pos):
+        self.settling.start()
+        for player in self.others:
+            player.setPosition(pos)
+            player.play()
+
+    def sync_others(self, pos):
+        """Jumping takes some players longer than others, so bring those that are off back in line."""
+        if self.settling.isActive():
+            return
+        for player in self.others:
+            if player.isPlaying() and abs(player.position() - pos) > OUT_OF_SYNC:
+                player.setPosition(pos)
+                self.settling.start()
+
+    def playing_changed(self, playing):
+        self.toolbar.set_icon("Play / Pause", "pause" if playing else "play")
+        if playing:
+            self.play_others(self.player.position())
+        else:
+            for player in self.others:
+                player.pause()
 
     def moved(self, pos):
         if not self.cuts:
@@ -146,12 +276,14 @@ class Editor(QWidget):
             if following != pos:
                 self.go(following)
                 return
+            self.sync_others(pos)
         self.last = pos
         if not self.timeline.edge:  # then the playhead stays, for the side to snap to
             self.timeline.pos = pos
         self.timeline.update()
         self.toolbar.set_icon("Show / Hide removed", "show-removed" if self.cuts.hide else "hide-removed")
-        self.toolbar.set_icon("Remove / Restore", "delete" if self.cuts.kept_indexes(self.timeline.targets()) else "restore")
+        kept = self.cuts.kept_indexes(self.timeline.targets())
+        self.toolbar.set_icon("Remove / Restore", "delete" if kept else "restore")
         self.buttons["Undo"].setEnabled(bool(self.cuts.undos))
         self.buttons["Redo"].setEnabled(bool(self.cuts.redos))
         length = sum(end - start for start, end in self.cuts.kept())
@@ -161,6 +293,8 @@ class Editor(QWidget):
     def go(self, pos):
         self.last = pos
         self.player.setPosition(pos)
+        if self.player.isPlaying():
+            self.play_others(pos)
         self.moved(pos)
 
     def ended(self, status):
@@ -235,60 +369,58 @@ class Editor(QWidget):
             self.go(kept[0][0])
         self.player.play()
 
-    def ask_overwrite(self):
-        """True to overwrite the original, False for a new clip, None when canceled."""
-        box = QMessageBox(QMessageBox.Question, "Export - SimpleEdit", "How do you want to save your edit?",
-                          QMessageBox.Cancel, self)
-        overwrite = box.addButton("Overwrite original", QMessageBox.DestructiveRole)
-        new = box.addButton("Export as new clip", QMessageBox.AcceptRole)
-        box.setDefaultButton(new)
-        if self.path.suffix.lower() == ".webm":
-            overwrite.setEnabled(False)
-            box.setInformativeText("WebM videos can't be overwritten, only exported as a new MP4.")
-        else:
-            box.setInformativeText(f"Overwriting replaces {self.path.name} and moves the original to the Recycle Bin.")
-        box.exec()
-        return {overwrite: True, new: False}.get(box.clickedButton())
-
-    def replace_original(self, part):
+    def replace_original(self, part, target):
         """Swap in the finished export and open it. The original has to be closed for that."""
-        self.timeline.stop()
-        self.player.setSource(QUrl())
+        self.close_video()
         try:
             if not QFile.moveToTrash(str(self.path)):
                 part.unlink(missing_ok=True)
                 raise OSError(f"{self.path.name} could not be moved to the Recycle Bin, so it was not changed. "
                               "Another program may be using it.")
-            os.replace(part, self.path)
+            os.replace(part, target)
+            self.path = target
             self.cuts = None
-            self.timeline.clear()
-            self.set_enabled(False)
         finally:
             self.open_video()
 
-    def export(self):
+    def export(self, opening=None):
+        """With another video to open, this asks about the unsaved changes and then goes on to that video.
+        When saving fails or gets canceled, the question comes back."""
         self.player.pause()
         ranges = self.cuts.kept()
-        if not ranges:
+        clips = self.cuts.clips[:]
+        ffmpeg = find_ffmpeg()
+        if not opening and not ranges:
             QMessageBox.warning(self, "SimpleEdit", "Everything is removed, so there is nothing to export.")
             return
-        ffmpeg = find_ffmpeg()
-        if not ffmpeg:
+        if not opening and not ffmpeg:
             QMessageBox.critical(self, "SimpleEdit", "ffmpeg was not found.")
             return
-        overwrite = self.ask_overwrite()
-        if overwrite is None:
+        dialog = ExportDialog(self.path, self, opening, can_save=bool(ranges and ffmpeg))
+        if not dialog.exec():
             return
-        output = self.path
+        if dialog.discard:
+            self.open_file(opening)
+            return
+
+        def not_saved():
+            if opening:
+                self.export(opening)
+
+        overwrite, output = dialog.overwrite, dialog.target()
         if not overwrite:
-            name, _ = QFileDialog.getSaveFileName(
-                self, "Export", str(self.path.with_name(self.path.stem + "_edit.mp4")), "MP4 video (*.mp4)")
+            name, _ = QFileDialog.getSaveFileName(self, "Export", str(output), "MP4 video (*.mp4)")
             if not name:
-                return
+                return not_saved()
             output = Path(name)
             if output.exists() and output.samefile(self.path):
                 QMessageBox.warning(self, "SimpleEdit", "Pick another name: this would overwrite the original.")
-                return
+                return not_saved()
+        dates = {}
+        if self.options["keep_dates"]:
+            original = QFileInfo(str(self.path))
+            dates = {kind: original.fileTime(kind)
+                     for kind in (QFileDevice.FileBirthTime, QFileDevice.FileModificationTime)}
 
         # Encode next to the target and swap at the end, so a failed export never destroys a file.
         part = output.with_name(f"{output.stem}.part{output.suffix}")
@@ -309,25 +441,32 @@ class Editor(QWidget):
                     progress.setValue(min(int(value) // 1000, total))
 
         def finished(code, status):
-            canceled = progress.wasCanceled()
+            stopped = progress.wasCanceled()
             progress.close()
             error = bytes(process.readAllStandardError()).decode(errors="replace")[-1500:]
             process.deleteLater()
             try:
-                if not canceled and code == 0 and status == QProcess.NormalExit:
+                if not stopped and code == 0 and status == QProcess.NormalExit:
                     if overwrite:
-                        self.replace_original(part)
+                        self.replace_original(part, output)
                     else:
                         os.replace(part, output)
-                    QMessageBox.information(self, "SimpleEdit", f"Saved {output}")
+                        self.saved = clips
+                    if dates:
+                        copy_dates(dates, output)
+                    if opening:
+                        self.open_file(opening)
+                    else:
+                        QMessageBox.information(self, "SimpleEdit", f"Saved {output}")
                     return
                 part.unlink(missing_ok=True)
             except OSError as problem:
                 error = str(problem)
-            if not canceled:
+            if not stopped:
                 QMessageBox.critical(self, "SimpleEdit", f"Export failed:\n{error}")
+            not_saved()
 
         process.readyReadStandardOutput.connect(read_progress)
         process.finished.connect(finished)
         progress.canceled.connect(process.kill)
-        process.start(ffmpeg, ffmpeg_args(self.path, ranges, len(self.player.audioTracks()), part))
+        process.start(ffmpeg, ffmpeg_args(self.path, ranges, len(self.player.audioTracks()), part, bool(dates)))

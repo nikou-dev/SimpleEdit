@@ -10,12 +10,15 @@ A simple, fast video trimmer for Windows. Right-click a video, choose **Edit in 
 - Drag the sides of a clip to make it shorter or longer, snapping to the playhead
 - Hide the removed parts to focus on the rest
 - Drag clips to rearrange them, and merge several into one
-- Timeline with video frames, an audio waveform, time markers, a right-click menu and multi-select (Ctrl+click)
-- Preview that skips the deleted parts
+- Timeline with video frames, a waveform for every audio track, time markers, a right-click menu and multi-select (Ctrl+click)
+- Preview that skips the deleted parts, plays every audio track and has its own volume
+- Ambient mode: the space around the video glows in its colors
 - Undo and redo
 - Light and dark mode, following Windows by default
 - Keybinds you can change in the settings
 - Exports to a new MP4, or overwrites the original and keeps the old one in the Recycle Bin
+- Can keep the dates and details of the original video, if you turn that on in the settings
+- One window: opening another clip replaces the current one, and asks first if you have unsaved changes
 
 Opens MP4, MKV, MOV, AVI, WebM, M4V and WMV.
 
@@ -46,7 +49,7 @@ To uninstall, use Windows Settings > Apps. This also removes your saved settings
 | Ctrl+S                   | Export                                                             |
 | Ctrl+,                   | Settings                                                           |
 
-Settings are saved in `%LOCALAPPDATA%\SimpleEdit\settings.json`.
+Settings, volume and window size are saved in `%LOCALAPPDATA%\SimpleEdit\settings.json`.
 
 ## Run from source
 

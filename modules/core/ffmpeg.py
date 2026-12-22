@@ -12,7 +12,7 @@ def find_ffmpeg():
             return str(Path(folder, "ffmpeg.exe"))
 
 
-def ffmpeg_args(source, ranges, audio_tracks, output):
+def ffmpeg_args(source, ranges, audio_tracks, output, keep_details=False):
     args = ["-y", "-nostdin", "-loglevel", "error", "-progress", "pipe:1"]
     for start, end in ranges:
         args += ["-ss", str(start / 1000), "-t", str((end - start) / 1000), "-i", str(source)]
@@ -25,6 +25,10 @@ def ffmpeg_args(source, ranges, audio_tracks, output):
     args += ["-filter_complex", graph]
     for label in ["[v]", *audio_labels]:
         args += ["-map", label]
+    if keep_details:  # the title, recording date and so on
+        args += ["-map_metadata", "0", "-map_metadata:s:v:0", "0:s:v:0"]
+        for a in range(audio_tracks):
+            args += [f"-map_metadata:s:a:{a}", f"0:s:a:{a}"]
     return args + ["-c:v", "libx264", "-crf", "18", "-preset", "veryfast", "-pix_fmt", "yuv420p",
                    "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(output)]
 
@@ -35,7 +39,7 @@ def thumbnail_args(source, time, height):
             "-frames:v", "1", "-vf", f"scale=-2:{height}", "-c:v", "bmp", "-f", "image2pipe", "pipe:1"]
 
 
-def audio_args(source):
-    """The first audio track as 16-bit samples on stdout, with silence where it starts late or has gaps."""
-    return ["-nostdin", "-loglevel", "error", "-i", str(source), "-map", "0:a:0", "-ac", "1",
+def audio_args(source, track):
+    """One audio track as 16-bit samples on stdout, with silence where it starts late or has gaps."""
+    return ["-nostdin", "-loglevel", "error", "-i", str(source), "-map", f"0:a:{track}", "-ac", "1",
             "-af", f"aresample={AUDIO_RATE}:async=1:first_pts=0", "-f", "s16le", "pipe:1"]

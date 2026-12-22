@@ -1,7 +1,7 @@
 import math
 
-from PySide6.QtCore import QLineF, QPointF, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtCore import QLineF, QPoint, QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPen
 from PySide6.QtWidgets import QMenu, QWidget
 
 from modules.ui.theme import color
@@ -11,9 +11,11 @@ from modules.ui.waveform import Waveform
 MARGIN = 14  # room for the playhead handle and the first label
 RULER = 28
 TRACK = 72
-WAVE = 44  # height of the audio under the frames
+WAVE = 44  # height of an audio track under the frames
+WAVES = 132  # the most that all audio tracks get together
 SNAP = 8  # pixels from the playhead where a dragged side jumps to it
 GRAB = 6  # pixels around the side of a clip where it can be dragged
+PUSH = 5  # pixels a dragged side moves on per step while the mouse is stopped by the edge of the screen
 LABEL_GAP = 80
 # Seconds between labels, and into how many parts the dots divide that.
 STEPS = ((1, 4), (2, 4), (5, 5), (10, 5), (15, 3), (30, 3), (60, 4), (120, 4), (300, 5),
@@ -43,7 +45,9 @@ class Timeline(QWidget):
 
     def __init__(self, path):
         super().__init__()
-        self.show_audio(False)
+        self.path = path
+        self.waveforms = []  # one for each audio track
+        self.show_audio(0)
         self.setAccessibleName("Timeline")
         self.cuts = None
         self.pos = 0
@@ -53,12 +57,12 @@ class Timeline(QWidget):
         self.shown = {}  # where the clips are drawn while they slide
         self.animation = QTimer(self, interval=16)
         self.animation.timeout.connect(self.animate)
+        self.pushing = QTimer(self, interval=16)
+        self.pushing.timeout.connect(self.push_edge)
         self.setMouseTracking(True)  # for the cursor over the sides
         self.selected = set()  # start positions of the clips picked with Ctrl+click
         self.thumbnails = Thumbnails(path, round(TRACK * self.devicePixelRatioF()), self)
         self.thumbnails.loaded.connect(self.thumbnail_loaded)
-        self.waveform = Waveform(path, self)
-        self.waveform.loaded.connect(self.update)
         # Waits until resizing the window is over.
         self.resized = QTimer(self, singleShot=True, interval=300)
         self.resized.timeout.connect(self.load_thumbnails)
@@ -66,24 +70,34 @@ class Timeline(QWidget):
     def set_cuts(self, cuts):
         self.cuts = cuts
         self.thumbnails.load([0])  # the first one tells how wide they are
-        self.waveform.load()
 
-    def show_audio(self, audio):
-        """Makes room for the waveform, if the video has sound."""
-        self.clip_height = TRACK + (WAVE if audio else 0)
+    def show_audio(self, tracks):
+        """Makes a row for every audio track."""
+        for waveform in self.waveforms:
+            waveform.stop()
+            waveform.deleteLater()
+        self.waveforms = [Waveform(self.path, track, self) for track in range(tracks)]
+        for waveform in self.waveforms:
+            waveform.loaded.connect(self.update)
+            waveform.load()
+        self.wave_height = min(WAVE, WAVES // max(tracks, 1))
+        self.clip_height = TRACK + tracks * self.wave_height
         self.setFixedHeight(RULER + self.clip_height + 4)
 
     def stop(self):
         """Close the video file."""
         self.thumbnails.stop()
-        self.waveform.stop()
+        for waveform in self.waveforms:
+            waveform.stop()
 
-    def clear(self):
-        """Forget the video, because the file changed."""
+    def open(self, path):
+        """Forget the video and get ready for this one."""
+        self.path = self.thumbnails.path = path
         self.cuts = None
         self.selected.clear()
         self.thumbnails.pictures.clear()
         self.thumbnails.tried.clear()
+        self.show_audio(0)
         self.update()
 
     def thumbnail_loaded(self):
@@ -118,13 +132,15 @@ class Timeline(QWidget):
         return sorted(self.selected) or [self.pos]
 
     def scale(self):
-        """Pixels per millisecond. It stays the same while a side is dragged, to keep it under the mouse."""
-        return self.edge_scale if self.edge else (self.width() - 2 * MARGIN) / self.duration()
+        """Pixels per millisecond. It stays the same while a side is dragged, to keep it under the mouse,
+        unless the clips would no longer fit in the window."""
+        fitting = (self.width() - 2 * MARGIN) / self.duration()
+        return min(self.edge_scale, fitting) if self.edge else fitting
 
     def left(self):
         """Where the timeline starts. With clips hidden, a dragged left side pulls along what is before it."""
         if self.edge and not self.edge[1]:
-            return MARGIN + (self.edge_total - self.duration()) * self.scale()
+            return MARGIN + max(0, self.edge_total - self.duration()) * self.scale()
         return MARGIN
 
     def time_at(self, x):
@@ -227,9 +243,11 @@ class Timeline(QWidget):
                 self.paint_frames(painter, clip, rect)
             painter.restore()
         if self.clip_height > TRACK and not self.moving:
-            painter.save()
-            self.paint_wave(painter, clip, rect)
-            painter.restore()
+            for i, waveform in enumerate(self.waveforms):
+                painter.save()
+                row = QRectF(rect.left(), rect.top() + TRACK + i * self.wave_height, rect.width(), self.wave_height)
+                self.paint_wave(painter, clip, row, waveform)
+                painter.restore()
         if not clip.keep:
             painter.fillRect(rect, color("removed cover"))
         painter.setBrush(Qt.NoBrush)
@@ -262,20 +280,19 @@ class Timeline(QWidget):
                                    QRectF(picture.rect()))
             left = part.right()
 
-    def paint_wave(self, painter, clip, rect):
-        """How loud the clip is, one line per pixel."""
-        row = QRectF(rect.left(), rect.top() + TRACK, rect.width(), WAVE)
-        painter.fillRect(row, color("wave back"))
+    def paint_wave(self, painter, clip, row, waveform):
+        """How loud the clip is on one audio track, one line per pixel."""
+        painter.fillRect(row.adjusted(0, 1, 0, 0), color("wave back"))  # leaves a line between the tracks
         painter.setClipRect(row & QRectF(self.rect()))
         painter.setRenderHint(QPainter.Antialiasing, False)
         painter.setPen(color("wave"))
         scale, middle, lines = self.scale(), row.center().y(), []
-        left = rect.left() - 1
+        left = row.left() - 1
         for start, end in clip.ranges:
             right = left + (end - start) * scale
             for x in range(math.ceil(max(left, 0)), math.ceil(min(right, self.width()))):
                 pos = start + (x - left) / scale
-                height = self.waveform.loudest(pos, min(pos + 1 / scale, end)) / 255 * (WAVE / 2 - 4)
+                height = waveform.loudest(pos, min(pos + 1 / scale, end)) / 255 * (self.wave_height / 2 - 4)
                 lines.append(QLineF(x, middle - height, x, middle + height))
             left = right
         painter.drawLines(lines)
@@ -318,8 +335,8 @@ class Timeline(QWidget):
         return distance if abs(distance) * self.scale() >= 1 else 0
 
     def drag_edge(self, x):
-        by = round((x - self.press_x) / self.scale())
-        if self.edge_snap is not None and abs(by - self.edge_snap) * self.scale() <= SNAP:
+        by = round((x - self.press_x) / self.edge_scale)
+        if self.edge_snap is not None and abs(by - self.edge_snap) * self.edge_scale <= SNAP:
             by = self.edge_snap
         self.edge_by = by
         self.cuts.clips = self.edge_before[:]
@@ -327,7 +344,20 @@ class Timeline(QWidget):
         self.edge_pos = side - 1 if self.edge[1] else side
         self.edge_dragged.emit(self.edge_pos)
 
+    def push_edge(self):
+        """Keep the side moving while the mouse can't go further, for example in a maximized window."""
+        if self.edge_by is None or not QGuiApplication.screenAt(self.mouse):
+            return
+        for push in (-PUSH, PUSH):
+            if not QGuiApplication.screenAt(self.mouse + QPoint(2 if push > 0 else -2, 0)):
+                before = self.edge_pos
+                self.press_x -= push
+                self.drag_edge(self.mapFromGlobal(self.mouse).x())
+                if self.edge_pos == before and self.edge_by != self.edge_snap:
+                    self.press_x += push  # there is no more video
+
     def drop_edge(self, x):
+        self.pushing.stop()
         by = self.edge_by
         if by is not None and self.cuts.hide:
             self.slide()
@@ -378,6 +408,7 @@ class Timeline(QWidget):
             ranges = self.cuts.clips[edge[0]].ranges
             self.edge_pos = ranges[-1][1] - 1 if edge[1] else ranges[0][0]
             self.selected.clear()
+            self.pushing.start()
             return
         if control:
             # The clip under the playhead already looks selected, so it is part of the selection.
@@ -404,6 +435,7 @@ class Timeline(QWidget):
         elif self.edge:
             # A few pixels of movement still count as a click.
             if self.edge_by is not None or abs(x - self.press_x) >= 3:
+                self.mouse = QPoint(int(event.globalPosition().x()), int(event.globalPosition().y()))
                 self.drag_edge(x)
         elif not event.buttons():
             on_edge = event.position().y() >= RULER and self.edge_at(x)

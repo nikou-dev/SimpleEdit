@@ -15,23 +15,21 @@ def level(samples):
 
 
 class Waveform(QObject):
-    """Reads how loud the video is over time, in the background."""
+    """Reads how loud one audio track is over time, in the background."""
     loaded = Signal()
 
-    def __init__(self, path, parent):
+    def __init__(self, path, track, parent):
         super().__init__(parent)
         self.path = path
+        self.track = track
         self.levels = bytearray()
         self.rest = b""
         self.process = QProcess(self)
         self.process.readyReadStandardOutput.connect(self.read)
 
     def load(self):
-        self.stop()
-        self.levels.clear()
-        self.rest = b""
         if ffmpeg := find_ffmpeg():
-            self.process.start(ffmpeg, audio_args(self.path))
+            self.process.start(ffmpeg, audio_args(self.path, self.track))
 
     def read(self):
         samples = array("h")

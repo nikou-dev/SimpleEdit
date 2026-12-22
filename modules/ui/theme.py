@@ -1,4 +1,5 @@
 """Light and dark: the choices, the colors and the icons."""
+import ctypes
 import re
 from functools import lru_cache
 from pathlib import Path
@@ -9,6 +10,7 @@ from PySide6.QtGui import QColor, QGuiApplication, QIcon, QPixmap
 ICONS = Path(__file__).resolve().parent.parent / "assets" / "icons"
 THEMES = {"System": Qt.ColorScheme.Unknown, "Light": Qt.ColorScheme.Light, "Dark": Qt.ColorScheme.Dark}
 COLORS = {  # dark, light
+    "title bar": ("#161616", "#e2e2e6"),  # a bit darker than the window
     "icon": ("#e4e4ec", "#2c2c36"),
     "accent": ("#ffd54a", "#eba400"),  # what is selected or switched on
     "dim": ("#6c6c78", "#a4a4b0"),
@@ -41,6 +43,18 @@ def set_theme(name):
 
 def is_light():
     return QGuiApplication.styleHints().colorScheme() == Qt.ColorScheme.Light
+
+
+def tint_title_bar(window):
+    """For a window that is shown. Windows 10 ignores this."""
+    handle = window.windowHandle()  # winId() of the widget would blank the video
+    if not handle:
+        return
+    red, green, blue, _ = color("title bar").getRgb()
+    value = ctypes.c_int(red | green << 8 | blue << 16)
+    DWMWA_CAPTION_COLOR = 35
+    ctypes.windll.dwmapi.DwmSetWindowAttribute(
+        ctypes.c_void_p(int(handle.winId())), DWMWA_CAPTION_COLOR, ctypes.byref(value), 4)
 
 
 def color(name):

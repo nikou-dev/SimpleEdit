@@ -167,31 +167,42 @@ with tempfile.TemporaryDirectory() as folder:
     settings.SETTINGS = Path(folder, "SimpleEdit", "settings.json")
     assert settings.load_keys() == settings.DEFAULT_KEYS
     shown = [name for column in settings.COLUMNS for names in column.values() for name in names]
-    assert sorted(shown) == sorted(["Theme", *settings.DEFAULT_KEYS])  # every setting has a place in the window
-    assert settings.load_theme() == "System"
-    settings.save_settings({**settings.DEFAULT_KEYS, "Split": "X", "Undo": ""}, "Light")
-    assert settings.load_theme() == "Light"
+    # Every setting has a place in the window.
+    assert sorted(shown) == sorted(
+        ["Theme", "Ambient mode", "Keep original dates and details", *settings.DEFAULT_KEYS])
+    assert settings.load_options() == settings.DEFAULT_OPTIONS
+    settings.save(keybinds={**settings.DEFAULT_KEYS, "Split": "X", "Undo": ""}, theme="Light")
+    settings.save(volume=30, muted=True)  # keeps the rest
+    assert settings.load_options() == {**settings.DEFAULT_OPTIONS, "theme": "Light", "volume": 30, "muted": True}
     assert settings.load_keys() == {**settings.DEFAULT_KEYS, "Split": "X", "Undo": ""}
     settings.SETTINGS.write_text('{"keybinds": {"Split": "Ctrl+Right"}}')
     assert settings.load_keys() == {**settings.DEFAULT_KEYS, "Split": "Ctrl+Right", "Next clip": ""}
-    assert settings.load_theme() == "System"  # saved before there were themes
-    for broken in ("", "[]", '{"keybinds": 3, "theme": "Pink"}', '{"theme": []}', '{"keybinds": {"Split": 5, "Nope": "Q"}}'):
+    assert settings.load_options() == settings.DEFAULT_OPTIONS  # saved before there were options
+    for broken in ("", "[]", '{"keybinds": 3, "theme": "Pink"}', '{"theme": []}',
+                   '{"keybinds": {"Split": 5, "Nope": "Q"}, "ambient": 1, "volume": "loud"}'):
         settings.SETTINGS.write_text(broken)
-        assert settings.load_keys() == settings.DEFAULT_KEYS and settings.load_theme() == "System", broken
+        assert settings.load_keys() == settings.DEFAULT_KEYS, broken
+        assert settings.load_options() == settings.DEFAULT_OPTIONS, broken
 
     for tracks in (0, 2):
         source, output = Path(folder, f"in {tracks}.mkv"), Path(folder, f"out {tracks}.mp4")
-        sound = ["-f", "lavfi", "-i", "sine=duration=10"] * tracks
+        sound = [arg for i in range(tracks)
+                 for arg in ("-f", "lavfi", "-i", f"sine=frequency={440 + 400 * i}:duration=10")]
+        names = ["-metadata", "title=Holiday", "-metadata", "creation_time=2020-01-02T03:04:05Z"] * bool(tracks)
         maps = [arg for i in range(tracks + 1) for arg in ("-map", str(i))]
         subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i",
-                        "testsrc=duration=10:size=321x241:rate=30", *sound, *maps, source], check=True)
+                        "testsrc=duration=10:size=321x241:rate=30", *sound, *maps, *names, source], check=True)
         picture = subprocess.check_output(["ffmpeg", *thumbnail_args(source, 5000, 72)])
         assert picture[:2] == b"BM" and int.from_bytes(picture[22:26], "little") == 72
         if tracks:
-            sound = subprocess.check_output(["ffmpeg", *audio_args(source)])
-            assert abs(len(sound) - 10 * 8000 * 2) < 2000, len(sound)
-        subprocess.run(["ffmpeg", *ffmpeg_args(source, cuts.kept(), tracks, output)],
+            sounds = [subprocess.check_output(["ffmpeg", *audio_args(source, track)]) for track in range(tracks)]
+            assert all(abs(len(sound) - 10 * 8000 * 2) < 2000 for sound in sounds)
+            assert sounds[0] != sounds[1]
+        subprocess.run(["ffmpeg", *ffmpeg_args(source, cuts.kept(), tracks, output, bool(tracks))],
                        check=True, stdout=subprocess.DEVNULL)
+        details = subprocess.check_output(["ffprobe", "-loglevel", "error", "-show_entries",
+                                           "format_tags=title,creation_time", output], text=True)
+        assert ("Holiday" in details and "2020-01-02" in details) == bool(tracks), details
         info = subprocess.check_output(["ffprobe", "-loglevel", "error", "-show_entries",
                                         "format=duration:stream=codec_type", "-of", "csv=p=0", output],
                                        text=True).split()

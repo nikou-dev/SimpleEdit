@@ -1,14 +1,14 @@
-"""Keybinds and theme: the defaults, the saved file and the window to change them."""
+"""Keybinds and options: the defaults, the saved file and the window to change them."""
 import json
 import os
 from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QKeySequence
-from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFrame, QHBoxLayout, QKeySequenceEdit, QLabel,
-                               QLineEdit, QMessageBox, QVBoxLayout)
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFrame, QHBoxLayout, QKeySequenceEdit,
+                               QLabel, QLineEdit, QMessageBox, QVBoxLayout)
 
-from modules.ui.theme import THEMES, styled
+from modules.ui.theme import THEMES, styled, tint_title_bar
 
 SETTINGS = Path(os.environ["LOCALAPPDATA"]) / "SimpleEdit" / "settings.json"
 DEFAULT_KEYS = {
@@ -29,15 +29,17 @@ DEFAULT_KEYS = {
     "Forward one second": "Shift+Right",
     "Settings": "Ctrl+,",
 }
+DEFAULT_OPTIONS = {"theme": "System", "ambient": True, "keep_dates": False, "volume": 100, "muted": False,
+                   "window": ""}  # its size and place
 COLUMNS = (
     {
-        "Appearance": ["Theme"],
+        "Appearance": ["Theme", "Ambient mode"],
         "Playback": ["Play / Pause", "Previous clip", "Next clip", "Back one frame", "Forward one frame",
                      "Back one second", "Forward one second"],
     },
     {
         "Editing": ["Split", "Trim start", "Trim end", "Remove / Restore", "Show / Hide removed", "Undo", "Redo"],
-        "General": ["Export", "Settings"],
+        "General": ["Export", "Settings", "Keep original dates and details"],
     },
 )
 STYLE = """
@@ -51,28 +53,38 @@ QKeySequenceEdit QLineEdit:focus { border-color: {accent}; }
 """
 
 
+def read():
+    """What is in the file; a missing or broken one counts as empty."""
+    try:
+        saved = json.loads(SETTINGS.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return saved if isinstance(saved, dict) else {}
+
+
 def load_keys():
-    """Saved keys over the defaults; a missing or broken file means defaults."""
-    try:
-        saved = json.loads(SETTINGS.read_text(encoding="utf-8"))["keybinds"]
-        # An action added since the file was saved gets no key if its default is already taken.
-        return {name: saved[name] if isinstance(saved.get(name), str) else "" if key in saved.values() else key
-                for name, key in DEFAULT_KEYS.items()}
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        return dict(DEFAULT_KEYS)
+    saved = read().get("keybinds")
+    if not isinstance(saved, dict):
+        saved = {}
+    # An action added since the file was saved gets no key if its default is already taken.
+    return {name: saved[name] if isinstance(saved.get(name), str) else "" if key in saved.values() else key
+            for name, key in DEFAULT_KEYS.items()}
 
 
-def load_theme():
-    try:
-        theme = json.loads(SETTINGS.read_text(encoding="utf-8"))["theme"]
-        return theme if theme in THEMES else "System"
-    except (OSError, ValueError, KeyError, TypeError):
-        return "System"
+def load_options():
+    saved = read()
+    options = {name: saved[name] if type(saved.get(name)) is type(default) else default
+               for name, default in DEFAULT_OPTIONS.items()}
+    if options["theme"] not in THEMES:
+        options["theme"] = "System"
+    options["volume"] = max(0, min(options["volume"], 100))
+    return options
 
 
-def save_settings(keys, theme):
+def save(**changes):
+    """Everything else in the file stays."""
     SETTINGS.parent.mkdir(parents=True, exist_ok=True)
-    SETTINGS.write_text(json.dumps({"theme": theme, "keybinds": keys}, indent=2), encoding="utf-8")
+    SETTINGS.write_text(json.dumps({**read(), **changes}, indent=2), encoding="utf-8")
 
 
 class KeyEdit(QKeySequenceEdit):
@@ -93,16 +105,25 @@ class KeyEdit(QKeySequenceEdit):
 
 
 class SettingsDialog(QDialog):
-    def __init__(self, keys, theme, parent):
+    def __init__(self, keys, options, parent):
         super().__init__(parent)
         self.setWindowTitle("Settings")
         self.setFocusPolicy(Qt.ClickFocus)
         self.setStyleSheet(styled(STYLE))
         self.theme = QComboBox()
         self.theme.addItems(THEMES)
-        self.theme.setCurrentText(theme)
         self.theme.setFixedWidth(140)
+        self.ambient = QCheckBox()
+        self.ambient.setToolTip("Fills the space around the video with a soft glow of its colors")
+        self.keep_dates = QCheckBox()
+        self.keep_dates.setToolTip("Exported videos get the created and modified dates of the original,\n"
+                                   "and the details saved inside it, like the title and recording date")
+        for check in (self.ambient, self.keep_dates):
+            check.setFocusPolicy(Qt.NoFocus)
+        self.show_options(options)
         self.edits = {name: KeyEdit(key) for name, key in keys.items()}
+        self.controls = {"Theme": self.theme, "Ambient mode": self.ambient,
+                         "Keep original dates and details": self.keep_dates, **self.edits}
 
         columns = QHBoxLayout()
         columns.setSpacing(28)
@@ -137,6 +158,10 @@ class SettingsDialog(QDialog):
         self.setMinimumWidth(780)
         self.setFocus()  # so a stray key press doesn't rebind the first action
 
+    def showEvent(self, event):
+        super().showEvent(event)
+        tint_title_bar(self)
+
     def card(self, names):
         """The settings of one section, with a line between them."""
         card = QFrame()
@@ -153,15 +178,24 @@ class SettingsDialog(QDialog):
             row = QHBoxLayout()
             row.addWidget(QLabel(name))
             row.addStretch()
-            row.addWidget(self.theme if name == "Theme" else self.edits[name])
+            row.addWidget(self.controls[name])
             rows.addLayout(row)
         return card
 
     def keys(self):
         return {name: edit.keySequence().toString() for name, edit in self.edits.items()}
 
+    def options(self):
+        return {"theme": self.theme.currentText(), "ambient": self.ambient.isChecked(),
+                "keep_dates": self.keep_dates.isChecked()}
+
+    def show_options(self, options):
+        self.theme.setCurrentText(options["theme"])
+        self.ambient.setChecked(options["ambient"])
+        self.keep_dates.setChecked(options["keep_dates"])
+
     def restore_defaults(self):
-        self.theme.setCurrentText("System")
+        self.show_options(DEFAULT_OPTIONS)
         for name, key in DEFAULT_KEYS.items():
             self.edits[name].setKeySequence(QKeySequence(key))
 
@@ -173,7 +207,7 @@ class SettingsDialog(QDialog):
                 return
             used[key] = name
         try:
-            save_settings(self.keys(), self.theme.currentText())
+            save(keybinds=self.keys(), **self.options())
         except OSError as problem:
             QMessageBox.critical(self, "Settings", f"Couldn't save the settings:\n{problem}")
             return
