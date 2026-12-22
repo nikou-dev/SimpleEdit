@@ -6,13 +6,13 @@ from PySide6.QtCore import QProcess, Qt, QUrl
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtMultimedia import QAudioOutput, QMediaMetaData, QMediaPlayer
 from PySide6.QtMultimediaWidgets import QVideoWidget
-from PySide6.QtWidgets import (QFileDialog, QHBoxLayout, QLabel, QMessageBox, QProgressDialog,
-                               QPushButton, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import QFileDialog, QMessageBox, QProgressDialog, QVBoxLayout, QWidget
 
 from modules.core.cuts import Cuts
 from modules.core.ffmpeg import ffmpeg_args
 from modules.ui.settings import SettingsDialog, load_keys
 from modules.ui.timeline import Timeline
+from modules.ui.toolbar import Toolbar
 
 
 def timecode(ms):
@@ -33,7 +33,6 @@ class Editor(QWidget):
         self.player.setAudioOutput(self.audio)
         self.player.setVideoOutput(video)
         self.timeline = Timeline(self.path)
-        self.time = QLabel()
 
         actions = {
             "Play / Pause": self.play_pause,
@@ -55,35 +54,28 @@ class Editor(QWidget):
             self.shortcuts[name] = QShortcut(self)
             self.shortcuts[name].activated.connect(action)
 
-        row = QHBoxLayout()
-        self.buttons = {}
         for name in ("Play / Pause", "Trim start", "Trim end", "Split", "Remove / Restore", "Export", "Settings"):
-            button = self.buttons[name] = QPushButton()
-            # A focused button would react to Space on top of the shortcut.
-            button.setFocusPolicy(Qt.NoFocus)
-            button.clicked.connect(actions[name])
             self.shortcuts[name].setAutoRepeat(False)
-            if name != "Settings":
-                row.addWidget(button)
-        row.addStretch()
-        row.addWidget(self.time)
-        row.addWidget(self.buttons["Settings"])
-        self.buttons["Settings"].setAccessibleName("Settings")
-        self.buttons["Settings"].setFixedWidth(36)
+
+        self.toolbar = Toolbar(actions)
+        self.buttons = self.toolbar.buttons
+        self.time = self.toolbar.time
         self.set_enabled(False)
         self.keys = load_keys()
         self.apply_keys()
 
         layout = QVBoxLayout(self)
         layout.addWidget(video, 1)
+        layout.addWidget(self.toolbar)
         layout.addWidget(self.timeline)
-        layout.addLayout(row)
 
         self.timeline.seek.connect(self.player.setPosition)
         self.timeline.split.connect(lambda pos: self.edit(self.cuts.split, pos))
         self.timeline.toggle.connect(lambda pos: self.edit(self.cuts.toggle, pos))
         self.player.durationChanged.connect(self.loaded)
         self.player.positionChanged.connect(self.moved)
+        self.player.playingChanged.connect(
+            lambda playing: self.toolbar.set_icon("Play / Pause", "pause" if playing else "play"))
         self.player.errorOccurred.connect(
             lambda _, message: QMessageBox.critical(self, "SimpleEdit", f"Can't play this video:\n{message}"))
         self.player.setSource(QUrl.fromLocalFile(str(self.path.resolve())))
@@ -101,14 +93,7 @@ class Editor(QWidget):
     def apply_keys(self):
         for name, key in self.keys.items():
             self.shortcuts[name].setKey(QKeySequence(key))
-        for name, button in self.buttons.items():
-            key = QKeySequence(self.keys[name]).toString(QKeySequence.NativeText)
-            text = f"{name} ({key})" if key else name
-            if name == "Settings":
-                button.setText("\u2699")
-                button.setToolTip(text)
-            else:
-                button.setText(text.replace("&", "&&"))
+        self.toolbar.show_keys(self.keys)
 
     def open_settings(self):
         dialog = SettingsDialog(self.keys, self)
@@ -134,6 +119,9 @@ class Editor(QWidget):
                 self.player.pause()
         self.timeline.pos = pos
         self.timeline.update()
+        self.toolbar.set_icon("Remove / Restore", "delete" if self.cuts.at(pos)[2] else "restore")
+        self.buttons["Undo"].setEnabled(bool(self.cuts.undos))
+        self.buttons["Redo"].setEnabled(bool(self.cuts.redos))
         length = sum(end - start for start, end in self.cuts.kept())
         self.time.setText(f"{timecode(pos)} / {timecode(self.cuts.pieces[-1][1])}   Result: {timecode(length)}")
 
