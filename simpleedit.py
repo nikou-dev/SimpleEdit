@@ -10,8 +10,8 @@ import sys
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication, QFileDialog
 
-from modules.context_menu import EXTENSIONS, ICON, register, unregister
-from modules.editor import Editor
+from modules.ui.editor import Editor
+from modules.windows_menu.context_menu import EXTENSIONS, ICON, register, unregister
 
 
 def main():

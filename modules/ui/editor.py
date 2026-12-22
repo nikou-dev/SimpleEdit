@@ -9,10 +9,10 @@ from PySide6.QtMultimediaWidgets import QVideoWidget
 from PySide6.QtWidgets import (QFileDialog, QHBoxLayout, QLabel, QMessageBox, QProgressDialog,
                                QPushButton, QVBoxLayout, QWidget)
 
-from modules.cuts import Cuts
-from modules.ffmpeg import ffmpeg_args
-from modules.settings import SettingsDialog, load_keys
-from modules.timeline import Timeline
+from modules.core.cuts import Cuts
+from modules.core.ffmpeg import ffmpeg_args
+from modules.ui.settings import SettingsDialog, load_keys
+from modules.ui.timeline import Timeline
 
 
 def timecode(ms):

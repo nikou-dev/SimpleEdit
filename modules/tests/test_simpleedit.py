@@ -1,12 +1,12 @@
-"""Run: python -m modules.test_simpleedit (needs ffmpeg and ffprobe)"""
+"""Run: python -m modules.tests.test_simpleedit (needs ffmpeg and ffprobe)"""
 import subprocess
 import tempfile
 from pathlib import Path
 
-from modules import settings
-from modules.cuts import Cuts
-from modules.ffmpeg import ffmpeg_args
-from modules.timeline import label, ruler_step
+from modules.core.cuts import Cuts
+from modules.core.ffmpeg import ffmpeg_args
+from modules.ui import settings
+from modules.ui.timeline import label, ruler_step
 
 cuts = Cuts(10000)
 cuts.split(3000)

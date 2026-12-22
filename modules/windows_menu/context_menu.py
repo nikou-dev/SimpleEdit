@@ -9,9 +9,10 @@ from pathlib import Path
 EXTENSIONS = (".mp4", ".mkv", ".mov", ".avi", ".webm", ".m4v", ".wmv")
 # Per extension, because Windows ignores the shared "video" key for some file types.
 MENU_KEYS = [rf"Software\Classes\SystemFileAssociations\{ext}\shell\SimpleEdit" for ext in EXTENSIONS]
-MAIN_FILE = Path(__file__).resolve().parent.parent / "simpleedit.py"
-ICON = Path(__file__).resolve().with_name("icon.ico")
-MANIFEST = Path(__file__).resolve().parent / "windows_menu" / "AppxManifest.xml"
+FOLDER = Path(__file__).resolve().parent
+MAIN_FILE = FOLDER.parent.parent / "simpleedit.py"
+ICON = FOLDER.parent / "assets" / "icon.ico"
+MANIFEST = FOLDER / "AppxManifest.xml"
 # Removal waits for as long as the process hosting the menu DLL runs, so stop that first.
 REMOVE_PACKAGE = (
     "Get-CimInstance Win32_Process -Filter \"Name='dllhost.exe'\""

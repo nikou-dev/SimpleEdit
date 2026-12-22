@@ -31,7 +31,7 @@ public:
         *icon = nullptr;
         if (!length || length == MAX_PATH) return E_FAIL;
         const std::wstring folder(path, wcsrchr(path, L'\\'));
-        return SHStrDupW((folder + L"\\..\\icon.ico").c_str(), icon);
+        return SHStrDupW((folder + L"\\..\\assets\\icon.ico").c_str(), icon);
     }
 
     IFACEMETHODIMP GetState(IShellItemArray* items, BOOL, EXPCMDSTATE* state) {
