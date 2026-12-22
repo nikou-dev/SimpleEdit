@@ -6,7 +6,7 @@ from PySide6.QtCore import QProcess, Qt, QUrl
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtMultimedia import QAudioOutput, QMediaMetaData, QMediaPlayer
 from PySide6.QtMultimediaWidgets import QVideoWidget
-from PySide6.QtWidgets import QFileDialog, QMessageBox, QProgressDialog, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFileDialog, QLabel, QMessageBox, QProgressDialog, QVBoxLayout, QWidget
 
 from modules.core.cuts import Cuts
 from modules.core.ffmpeg import ffmpeg_args
@@ -39,7 +39,7 @@ class Editor(QWidget):
             "Trim start": lambda: self.edit(self.cuts.trim, self.player.position(), True),
             "Trim end": lambda: self.edit(self.cuts.trim, self.player.position(), False),
             "Split": lambda: self.edit(self.cuts.split, self.player.position()),
-            "Remove / Restore": lambda: self.edit(self.cuts.toggle, self.player.position()),
+            "Remove / Restore": lambda: self.edit(self.cuts.toggle, *self.timeline.targets()),
             "Export": self.export,
             "Undo": self.undo,
             "Redo": self.redo,
@@ -60,6 +60,8 @@ class Editor(QWidget):
         self.toolbar = Toolbar(actions)
         self.buttons = self.toolbar.buttons
         self.time = self.toolbar.time
+        self.result = QLabel()
+        self.result.setStyleSheet("color: #8a8a96;")
         self.set_enabled(False)
         self.keys = load_keys()
         self.apply_keys()
@@ -68,10 +70,12 @@ class Editor(QWidget):
         layout.addWidget(video, 1)
         layout.addWidget(self.toolbar)
         layout.addWidget(self.timeline)
+        layout.addWidget(self.result, alignment=Qt.AlignRight)
 
         self.timeline.seek.connect(self.player.setPosition)
         self.timeline.split.connect(lambda pos: self.edit(self.cuts.split, pos))
-        self.timeline.toggle.connect(lambda pos: self.edit(self.cuts.toggle, pos))
+        self.timeline.toggle.connect(lambda targets: self.edit(self.cuts.toggle, *targets))
+        self.timeline.selection_changed.connect(lambda: self.moved(self.player.position()))
         self.player.durationChanged.connect(self.loaded)
         self.player.positionChanged.connect(self.moved)
         self.player.playingChanged.connect(
@@ -119,23 +123,28 @@ class Editor(QWidget):
                 self.player.pause()
         self.timeline.pos = pos
         self.timeline.update()
-        self.toolbar.set_icon("Remove / Restore", "delete" if self.cuts.at(pos)[2] else "restore")
+        self.toolbar.set_icon("Remove / Restore", "delete" if self.cuts.any_kept(self.timeline.targets()) else "restore")
         self.buttons["Undo"].setEnabled(bool(self.cuts.undos))
         self.buttons["Redo"].setEnabled(bool(self.cuts.redos))
         length = sum(end - start for start, end in self.cuts.kept())
-        self.time.setText(f"{timecode(pos)} / {timecode(self.cuts.pieces[-1][1])}   Result: {timecode(length)}")
+        self.time.setText(f"{timecode(pos)} / {timecode(self.cuts.pieces[-1][1])}")
+        self.result.setText(f"Result: {timecode(length)}")
 
     def edit(self, change, *args):
         self.cuts.apply(change, *args)
+        self.changed()
+
+    def changed(self):
+        self.timeline.selected.clear()
         self.moved(self.player.position())
 
     def undo(self):
         self.cuts.undo()
-        self.moved(self.player.position())
+        self.changed()
 
     def redo(self):
         self.cuts.redo()
-        self.moved(self.player.position())
+        self.changed()
 
     def frame_ms(self):
         return round(1000 / (self.player.metaData().value(QMediaMetaData.Key.VideoFrameRate) or 30))

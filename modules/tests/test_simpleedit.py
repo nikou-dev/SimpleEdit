@@ -42,6 +42,15 @@ history.apply(history.trim, 2000, True)  # a new edit drops the redo steps
 history.redo()
 assert history.kept() == [[2000, 10000]]
 
+group = Cuts(9000)
+group.split(3000)
+group.split(6000)
+group.toggle(3000)
+group.toggle(0, 3000)  # one is already removed, so only the other changes
+assert group.kept() == [[6000, 9000]]
+group.toggle(0, 3000)  # both are removed, so both come back
+assert group.kept() == [[0, 9000]]
+
 assert ruler_step(200)[0] == 1  # short clip: every second
 assert ruler_step(40)[0] == 2
 assert ruler_step(1000 / 3600)[0] == 300  # an hour in 1000 pixels

@@ -12,9 +12,10 @@ QToolButton:pressed { background: #454552; }
 QToolButton#play { background: white; border-radius: 20px; padding: 9px; }
 QToolButton#play:hover { background: #dcdce6; }
 QToolButton#play:disabled { background: #6c6c78; }
-QToolButton#export { background: #3d7eff; color: white; font-weight: 600; padding: 7px 14px; }
-QToolButton#export:hover { background: #5b92ff; }
-QToolButton#export:disabled { background: #34343f; color: #8a8a96; }
+QToolButton#export { background: #2a2a33; color: #e4e4ec; padding: 7px 12px; }
+QToolButton#export:hover { background: #34343f; }
+QToolButton#export:pressed { background: #454552; }
+QToolButton#export:disabled { color: #6c6c78; }
 """
 
 
@@ -46,7 +47,7 @@ class Toolbar(QWidget):
         right.addStretch()
         export = self.button("Export", "export")
         export.setObjectName("export")
-        export.setText("Export")
+        export.setText("  Export")  # Qt has no setting for the gap after the icon
         export.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
         right.addWidget(export)
         right.addWidget(self.button("Settings", "settings"))

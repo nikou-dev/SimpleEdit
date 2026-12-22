@@ -29,7 +29,8 @@ def label(seconds):
 class Timeline(QWidget):
     seek = Signal(int)
     split = Signal(int)
-    toggle = Signal(int)
+    toggle = Signal(list)
+    selection_changed = Signal()
 
     def __init__(self, path):
         super().__init__()
@@ -37,6 +38,7 @@ class Timeline(QWidget):
         self.setAccessibleName("Timeline")
         self.cuts = None
         self.pos = 0
+        self.selected = set()  # start times of the pieces picked with Ctrl+click
         self.thumbnails = Thumbnails(path, round(TRACK * self.devicePixelRatioF()), self)
         self.thumbnails.loaded.connect(self.thumbnail_loaded)
         # Waits until resizing the window is over.
@@ -72,6 +74,10 @@ class Timeline(QWidget):
 
     def duration(self):
         return self.cuts.pieces[-1][1]
+
+    def targets(self):
+        """Positions of the selected pieces, or else of the one under the playhead."""
+        return sorted(self.selected) or [self.pos]
 
     def scale(self):
         """Pixels per millisecond."""
@@ -109,7 +115,7 @@ class Timeline(QWidget):
 
     def paint_pieces(self, painter):
         scale = self.scale()
-        current = self.cuts.at(self.pos)
+        highlighted = [self.cuts.at(pos) for pos in self.targets()]
         painter.setBrush(Qt.NoBrush)
         if self.thumbnails.pictures:
             slots, width = self.slots(), self.picture_width()
@@ -130,7 +136,7 @@ class Timeline(QWidget):
             if not keep and rect.width() > 60:
                 painter.setPen(QColor("#cccccc"))
                 painter.drawText(rect, Qt.AlignCenter, "removed")
-            painter.setPen(QPen(QColor("#ffd54a" if piece is current else "#3d7eff" if keep else "#555555"), 2))
+            painter.setPen(QPen(QColor("#ffd54a" if piece in highlighted else "#3d7eff" if keep else "#555555"), 2))
             painter.drawRect(rect.adjusted(1, 1, -1, -1))
 
     def paint_playhead(self, painter):
@@ -144,19 +150,35 @@ class Timeline(QWidget):
         painter.drawRect(QRectF(x - 1, RULER - 3, 2, self.height() - RULER + 3))
 
     def mousePressEvent(self, event):
-        if self.cuts and event.buttons() & Qt.LeftButton:
+        if not self.cuts or event.button() != Qt.LeftButton:
+            return
+        if event.modifiers() & Qt.ControlModifier:
+            # The piece under the playhead already looks selected, so it is part of the selection.
+            self.selected = self.selected or {self.cuts.at(self.pos)[0]}
+            clicked = self.cuts.at(self.time_at(event.position().x()))[0]
+            if clicked in self.selected and len(self.selected) > 1:
+                self.selected.remove(clicked)
+            else:
+                self.selected.add(clicked)
+        else:
+            self.selected.clear()
             self.seek.emit(self.time_at(event.position().x()))
+        self.selection_changed.emit()
 
-    mouseMoveEvent = mousePressEvent
+    def mouseMoveEvent(self, event):
+        if self.cuts and event.buttons() & Qt.LeftButton and not event.modifiers() & Qt.ControlModifier:
+            self.seek.emit(self.time_at(event.position().x()))
 
     def contextMenuEvent(self, event):
         if not self.cuts:
             return
         clicked = self.time_at(event.pos().x())
+        # On a selected piece the menu is for the whole selection.
+        targets = self.targets() if self.cuts.at(clicked)[0] in self.selected else [clicked]
         menu = QMenu(self)
         menu.addAction("Split", lambda: self.split.emit(self.pos))
         menu.addAction("Split here", lambda: self.split.emit(clicked))
         menu.addSeparator()
-        menu.addAction("Delete" if self.cuts.at(clicked)[2] else "Restore", lambda: self.toggle.emit(clicked))
+        menu.addAction("Delete" if self.cuts.any_kept(targets) else "Restore", lambda: self.toggle.emit(targets))
         menu.exec(event.globalPos())
         menu.deleteLater()

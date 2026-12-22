@@ -34,9 +34,14 @@ class Cuts:
             piece[1] = pos
             self.pieces.insert(self.pieces.index(piece) + 1, [pos, end, keep])
 
-    def toggle(self, pos):
-        piece = self.at(pos)
-        piece[2] = not piece[2]
+    def any_kept(self, positions):
+        return any(self.at(pos)[2] for pos in positions)
+
+    def toggle(self, *positions):
+        """Remove the pieces at these positions, or restore them if all are already removed."""
+        keep = not self.any_kept(positions)
+        for pos in positions:
+            self.at(pos)[2] = keep
 
     def trim(self, pos, before):
         """Remove everything before (or after) pos."""
