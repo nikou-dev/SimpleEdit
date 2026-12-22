@@ -4,8 +4,6 @@
 
 A simple, fast video trimmer for Windows. Right-click a video, choose **Edit in SimpleEdit**, cut out what you don't want and export. No projects and no importing.
 
-SimpleEdit is a simple tool made with the help of Claude.
-
 ## Features
 
 - Trim the start and end, split the clip, and delete or restore parts
@@ -30,18 +28,18 @@ To uninstall, use Windows Settings > Apps. This also removes your saved settings
 
 ## Default keys
 
-| Key | Action |
-|---|---|
-| Space | Play / pause |
-| I / O | Trim everything before / after the playhead |
-| S | Split at the playhead |
-| Delete | Delete the selected clips, or restore them if they are all deleted |
-| Ctrl+Z / Ctrl+Y | Undo / redo |
-| Left / Right | One frame back / forward |
-| Shift+Left / Shift+Right | One second back / forward |
-| Ctrl+Left / Ctrl+Right | Previous / next clip |
-| Ctrl+S | Export |
-| Ctrl+, | Settings |
+| Key                      | Action                                                             |
+| ------------------------ | ------------------------------------------------------------------ |
+| Space                    | Play / pause                                                       |
+| I / O                    | Trim everything before / after the playhead                        |
+| S                        | Split at the playhead                                              |
+| Delete                   | Delete the selected clips, or restore them if they are all deleted |
+| Ctrl+Z / Ctrl+Y          | Undo / redo                                                        |
+| Left / Right             | One frame back / forward                                           |
+| Shift+Left / Shift+Right | One second back / forward                                          |
+| Ctrl+Left / Ctrl+Right   | Previous / next clip                                               |
+| Ctrl+S                   | Export                                                             |
+| Ctrl+,                   | Settings                                                           |
 
 Settings are saved in `%LOCALAPPDATA%\SimpleEdit\settings.json`.
 
@@ -71,7 +69,7 @@ python -m modules.tests.test_simpleedit
 
 ## Build the installer
 
-1. Install Python 3.11 and FFmpeg as above. Use a *static* FFmpeg build, such as "full" or "essentials" from gyan.dev, because only `ffmpeg.exe` is copied into the installer.
+1. Install Python 3.11 and FFmpeg as above. Use a _static_ FFmpeg build, such as "full" or "essentials" from gyan.dev, because only `ffmpeg.exe` is copied into the installer.
 2. Install [NSIS 3](https://nsis.sourceforge.io/Download).
 3. Create a separate Python environment for the build (only needed once):
 
@@ -108,15 +106,15 @@ The compiled `SimpleEditMenu.dll` is included, so this is only needed after chan
 
 ## Project layout
 
-| Path | What it is |
-|---|---|
-| `simpleedit.py` | Starts the app |
-| `modules/ui` | Window, toolbar, timeline and settings |
-| `modules/core` | Cutting logic and FFmpeg commands |
-| `modules/windows_menu` | The right-click entry |
-| `modules/installer` | Build script and installer |
-| `modules/assets` | Icons |
-| `modules/tests` | Tests |
+| Path                   | What it is                             |
+| ---------------------- | -------------------------------------- |
+| `simpleedit.py`        | Starts the app                         |
+| `modules/ui`           | Window, toolbar, timeline and settings |
+| `modules/core`         | Cutting logic and FFmpeg commands      |
+| `modules/windows_menu` | The right-click entry                  |
+| `modules/installer`    | Build script and installer             |
+| `modules/assets`       | Icons                                  |
+| `modules/tests`        | Tests                                  |
 
 ## Credits
 
