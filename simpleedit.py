@@ -18,7 +18,7 @@ from modules.windows_menu.context_menu import EXTENSIONS, ICON, register, unregi
 class Style(QProxyStyle):
     def styleHint(self, hint, option=None, widget=None, returnData=None):
         if hint == QStyle.SH_ToolTip_WakeUpDelay:
-            return 1000
+            return 0
         return super().styleHint(hint, option, widget, returnData)
 
 
