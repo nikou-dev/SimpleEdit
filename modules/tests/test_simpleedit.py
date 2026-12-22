@@ -4,7 +4,7 @@ import tempfile
 from pathlib import Path
 
 from modules.core.cuts import Cuts
-from modules.core.ffmpeg import ffmpeg_args
+from modules.core.ffmpeg import ffmpeg_args, thumbnail_args
 from modules.ui import settings
 from modules.ui.timeline import label, ruler_step
 
@@ -63,6 +63,8 @@ with tempfile.TemporaryDirectory() as folder:
         maps = [arg for i in range(tracks + 1) for arg in ("-map", str(i))]
         subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i",
                         "testsrc=duration=10:size=321x241:rate=30", *sound, *maps, source], check=True)
+        picture = subprocess.check_output(["ffmpeg", *thumbnail_args(source, 5000, 72)])
+        assert picture[:2] == b"BM" and int.from_bytes(picture[22:26], "little") == 72
         subprocess.run(["ffmpeg", *ffmpeg_args(source, cuts.kept(), tracks, output)],
                        check=True, stdout=subprocess.DEVNULL)
         info = subprocess.check_output(["ffprobe", "-loglevel", "error", "-show_entries",

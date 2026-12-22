@@ -1,9 +1,14 @@
-from PySide6.QtCore import QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QPainter
+import math
+
+from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QMenu, QWidget
+
+from modules.ui.thumbnails import Thumbnails
 
 MARGIN = 14  # room for the playhead handle and the first label
 RULER = 28
+TRACK = 72
 LABEL_GAP = 80
 # Seconds between labels, and into how many parts the dots divide that.
 STEPS = ((1, 4), (2, 4), (5, 5), (10, 5), (15, 3), (30, 3), (60, 4), (120, 4), (300, 5),
@@ -26,12 +31,44 @@ class Timeline(QWidget):
     split = Signal(int)
     toggle = Signal(int)
 
-    def __init__(self):
+    def __init__(self, path):
         super().__init__()
-        self.setFixedHeight(RULER + 60)
+        self.setFixedHeight(RULER + TRACK + 4)
         self.setAccessibleName("Timeline")
         self.cuts = None
         self.pos = 0
+        self.thumbnails = Thumbnails(path, round(TRACK * self.devicePixelRatioF()), self)
+        self.thumbnails.loaded.connect(self.thumbnail_loaded)
+        # Waits until resizing the window is over.
+        self.resized = QTimer(self, singleShot=True, interval=300)
+        self.resized.timeout.connect(self.load_thumbnails)
+
+    def set_cuts(self, cuts):
+        self.cuts = cuts
+        self.thumbnails.load([0])  # the first one tells how wide they are
+
+    def thumbnail_loaded(self):
+        if len(self.thumbnails.pictures) == 1:
+            self.load_thumbnails()
+        self.update()
+
+    def load_thumbnails(self):
+        if self.thumbnails.pictures:
+            self.thumbnails.load([time for _, time in self.slots()])
+
+    def slots(self):
+        """The left edge of every picture along the timeline, and the time in the middle of its visible part."""
+        width = self.picture_width()
+        end = self.width() - MARGIN
+        lefts = [MARGIN + i * width for i in range(math.ceil((end - MARGIN) / width))]
+        return [(left, self.time_at((left + min(left + width, end)) / 2)) for left in lefts]
+
+    def picture_width(self):
+        picture = next(iter(self.thumbnails.pictures.values()))
+        return max(TRACK * picture.width() / picture.height(), 20)
+
+    def resizeEvent(self, _):
+        self.resized.start()
 
     def duration(self):
         return self.cuts.pieces[-1][1]
@@ -74,21 +111,33 @@ class Timeline(QWidget):
         scale = self.scale()
         current = self.cuts.at(self.pos)
         painter.setBrush(Qt.NoBrush)
+        if self.thumbnails.pictures:
+            slots, width = self.slots(), self.picture_width()
         for piece in self.cuts.pieces:
             start, end, keep = piece
-            rect = QRectF(MARGIN + start * scale + 1, RULER, max((end - start) * scale - 2, 1),
-                          self.height() - RULER - 4)
+            rect = QRectF(MARGIN + start * scale + 1, RULER, max((end - start) * scale - 2, 1), TRACK)
             painter.fillRect(rect, QColor("#3d7eff" if keep else "#3a3a3a"))
+            if self.thumbnails.pictures:
+                painter.save()
+                painter.setClipRect(rect)
+                for x, time in slots:
+                    if x < rect.right() and x + width > rect.left():
+                        picture = self.thumbnails.nearest(time)
+                        painter.drawPixmap(QRectF(x, RULER, width, TRACK), picture, QRectF(picture.rect()))
+                painter.restore()
+                if not keep:
+                    painter.fillRect(rect, QColor(30, 30, 30, 215))
             if not keep and rect.width() > 60:
-                painter.setPen(QColor("#aaaaaa"))
+                painter.setPen(QColor("#cccccc"))
                 painter.drawText(rect, Qt.AlignCenter, "removed")
-            if piece is current:
-                painter.setPen(QColor("#ffd54a"))
-                painter.drawRect(rect.adjusted(0, 0, -1, -1))
+            painter.setPen(QPen(QColor("#ffd54a" if piece is current else "#3d7eff" if keep else "#555555"), 2))
+            painter.drawRect(rect.adjusted(1, 1, -1, -1))
 
     def paint_playhead(self, painter):
         x = MARGIN + self.pos * self.scale()
         painter.setPen(Qt.NoPen)
+        # A dark edge keeps the line visible on bright pictures.
+        painter.fillRect(QRectF(x - 2, RULER, 4, self.height() - RULER), QColor(0, 0, 0, 160))
         painter.setBrush(QColor("white"))
         painter.drawPolygon([QPointF(x - 6, RULER - 12), QPointF(x + 6, RULER - 12), QPointF(x + 6, RULER - 5),
                              QPointF(x, RULER), QPointF(x - 6, RULER - 5)])

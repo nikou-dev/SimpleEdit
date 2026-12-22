@@ -13,3 +13,9 @@ def ffmpeg_args(source, ranges, audio_tracks, output):
         args += ["-map", label]
     return args + ["-c:v", "libx264", "-crf", "18", "-preset", "veryfast", "-pix_fmt", "yuv420p",
                    "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(output)]
+
+
+def thumbnail_args(source, time, height):
+    """One frame, as a picture on stdout."""
+    return ["-nostdin", "-loglevel", "error", "-ss", str(time / 1000), "-i", str(source), "-map", "0:v:0",
+            "-frames:v", "1", "-vf", f"scale=-2:{height}", "-c:v", "bmp", "-f", "image2pipe", "pipe:1"]

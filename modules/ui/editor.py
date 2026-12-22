@@ -32,7 +32,7 @@ class Editor(QWidget):
         self.audio = QAudioOutput(self)
         self.player.setAudioOutput(self.audio)
         self.player.setVideoOutput(video)
-        self.timeline = Timeline()
+        self.timeline = Timeline(self.path)
         self.time = QLabel()
 
         actions = {
@@ -89,6 +89,10 @@ class Editor(QWidget):
         self.player.setSource(QUrl.fromLocalFile(str(self.path.resolve())))
         self.player.pause()  # shows the first frame
 
+    def closeEvent(self, event):
+        self.timeline.thumbnails.stop()
+        super().closeEvent(event)
+
     def set_enabled(self, enabled):
         """Everything but Settings needs a loaded video."""
         for name, control in [*self.shortcuts.items(), *self.buttons.items()]:
@@ -114,7 +118,8 @@ class Editor(QWidget):
 
     def loaded(self, duration):
         if duration > 0 and not self.cuts:
-            self.cuts = self.timeline.cuts = Cuts(duration)
+            self.cuts = Cuts(duration)
+            self.timeline.set_cuts(self.cuts)
             self.set_enabled(True)
             self.moved(0)
 
