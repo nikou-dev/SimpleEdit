@@ -4,6 +4,7 @@ from PySide6.QtCore import QLineF, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QMenu, QWidget
 
+from modules.ui.theme import color
 from modules.ui.thumbnails import Thumbnails
 from modules.ui.waveform import Waveform
 
@@ -155,14 +156,14 @@ class Timeline(QWidget):
         for i in range(self.duration() * parts // (step * 1000) + 1):
             x = self.left() + i * step * 1000 / parts * self.scale()
             if i % parts == 0:
-                painter.setPen(QColor("#b4b4c0"))
+                painter.setPen(color("ruler"))
                 text = label(i // parts * step)
                 # A label at the very end shifts left to stay inside.
                 x = min(x, self.width() - painter.fontMetrics().horizontalAdvance(text) / 2 - 1)
                 painter.drawText(QRectF(x - 40, 0, 80, 16), Qt.AlignCenter, text)
             else:
                 painter.setPen(Qt.NoPen)
-                painter.setBrush(QColor("#6c6c78"))
+                painter.setBrush(color("dim"))
                 painter.drawEllipse(QPointF(x, 8), 1.5, 1.5)
 
     def layout(self):
@@ -215,7 +216,7 @@ class Timeline(QWidget):
             self.paint_clip(painter, clip, rect, clip in highlighted)
 
     def paint_clip(self, painter, clip, rect, highlighted):
-        painter.fillRect(rect, QColor("#3d7eff" if clip.keep else "#3a3a3a"))
+        painter.fillRect(rect, color("clip" if clip.keep else "removed"))
         if self.thumbnails.pictures:
             painter.save()
             painter.setClipRect(rect)
@@ -230,16 +231,16 @@ class Timeline(QWidget):
             self.paint_wave(painter, clip, rect)
             painter.restore()
         if not clip.keep:
-            painter.fillRect(rect, QColor(30, 30, 30, 215))
+            painter.fillRect(rect, color("removed cover"))
         painter.setBrush(Qt.NoBrush)
         if not clip.keep and rect.width() > 60:
-            painter.setPen(QColor("#cccccc"))
+            painter.setPen(color("removed text"))
             painter.drawText(rect, Qt.AlignCenter, "removed")
-        painter.setPen(QPen(QColor("#ffd54a" if highlighted else "#3d7eff" if clip.keep else "#555555"), 2))
+        painter.setPen(QPen(color("accent" if highlighted else "clip" if clip.keep else "removed edge"), 2))
         painter.drawRect(rect.adjusted(1, 1, -1, -1))
         if clip.keep and highlighted and rect.width() > 24 and not self.moving:
             for x in (rect.left(), rect.right() - 6):  # handles
-                painter.fillRect(QRectF(x, rect.top(), 6, rect.height()), QColor("#ffd54a"))
+                painter.fillRect(QRectF(x, rect.top(), 6, rect.height()), color("accent"))
                 painter.fillRect(QRectF(x + 2, rect.center().y() - 8, 2, 16), QColor("#1e1e1e"))
 
     def paint_square(self, painter, clip, rect):
@@ -264,10 +265,10 @@ class Timeline(QWidget):
     def paint_wave(self, painter, clip, rect):
         """How loud the clip is, one line per pixel."""
         row = QRectF(rect.left(), rect.top() + TRACK, rect.width(), WAVE)
-        painter.fillRect(row, QColor("#14302f"))
+        painter.fillRect(row, color("wave back"))
         painter.setClipRect(row & QRectF(self.rect()))
         painter.setRenderHint(QPainter.Antialiasing, False)
-        painter.setPen(QColor("#4fd1b5"))
+        painter.setPen(color("wave"))
         scale, middle, lines = self.scale(), row.center().y(), []
         left = rect.left() - 1
         for start, end in clip.ranges:
@@ -282,9 +283,9 @@ class Timeline(QWidget):
     def paint_playhead(self, painter):
         x = self.left() + self.cuts.time(self.pos) * self.scale()
         painter.setPen(Qt.NoPen)
-        # A dark edge keeps the line visible on bright pictures.
-        painter.fillRect(QRectF(x - 2, RULER, 4, self.height() - RULER), QColor(0, 0, 0, 160))
-        painter.setBrush(QColor("white"))
+        # An edge keeps the line visible on bright pictures.
+        painter.fillRect(QRectF(x - 2, RULER, 4, self.height() - RULER), color("playhead edge"))
+        painter.setBrush(color("playhead"))
         painter.drawPolygon([QPointF(x - 6, RULER - 12), QPointF(x + 6, RULER - 12), QPointF(x + 6, RULER - 5),
                              QPointF(x, RULER), QPointF(x - 6, RULER - 5)])
         painter.drawRect(QRectF(x - 1, RULER - 3, 2, self.height() - RULER + 3))

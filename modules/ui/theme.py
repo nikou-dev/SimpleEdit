@@ -1,0 +1,71 @@
+"""Light and dark: the choices, the colors and the icons."""
+import re
+from functools import lru_cache
+from pathlib import Path
+
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor, QGuiApplication, QIcon, QPixmap
+
+ICONS = Path(__file__).resolve().parent.parent / "assets" / "icons"
+THEMES = {"System": Qt.ColorScheme.Unknown, "Light": Qt.ColorScheme.Light, "Dark": Qt.ColorScheme.Dark}
+COLORS = {  # dark, light
+    "icon": ("#e4e4ec", "#2c2c36"),
+    "accent": ("#ffd54a", "#eba400"),  # what is selected or switched on
+    "dim": ("#6c6c78", "#a4a4b0"),
+    "faint text": ("#8a8a96", "#666672"),
+    "hover": ("#34343f", "#dadae2"),
+    "pressed": ("#454552", "#c6c6d0"),
+    "button": ("#2a2a33", "#e2e2e9"),
+    "card": ("#28282f", "#ffffff"),
+    "card edge": ("#36363f", "#dfdfe6"),
+    "field": ("#1b1b20", "#f1f1f5"),
+    "play": ("#ffffff", "#2c2c36"),
+    "play hover": ("#dcdce6", "#474754"),
+    "play icon": ("#17171d", "#ffffff"),
+    "ruler": ("#b4b4c0", "#50505c"),
+    "clip": ("#3d7eff", "#3d7eff"),
+    "removed": ("#3a3a3a", "#d6d6dc"),
+    "removed edge": ("#555555", "#b2b2bc"),
+    "removed text": ("#cccccc", "#50505c"),
+    "removed cover": ("#d71e1e1e", "#d7ececf0"),
+    "wave": ("#4fd1b5", "#128a72"),
+    "wave back": ("#14302f", "#d5eee8"),
+    "playhead": ("#ffffff", "#1e1e26"),
+    "playhead edge": ("#a0000000", "#a0ffffff"),
+}
+
+
+def set_theme(name):
+    QGuiApplication.styleHints().setColorScheme(THEMES[name])
+
+
+def is_light():
+    return QGuiApplication.styleHints().colorScheme() == Qt.ColorScheme.Light
+
+
+def color(name):
+    return QColor(COLORS[name][is_light()])
+
+
+def styled(sheet):
+    """A style sheet with color names like {hover} filled in."""
+    return re.sub(r"{([a-z ]+)}", lambda match: color(match[1]).name(), sheet)
+
+
+def icon(name):
+    return load_icon(name, is_light())
+
+
+@lru_cache
+def load_icon(name, light):
+    """The icon files have the dark colors."""
+    svg = (ICONS / f"{name}.svg").read_text(encoding="utf-8")
+    if light:
+        for part in ("icon", "accent", "play icon"):
+            svg = svg.replace(*COLORS[part])
+    result = QIcon()
+    for size in (20, 25, 30, 40, 60):  # for the usual display scales
+        picture = QPixmap()
+        picture.loadFromData(svg.replace("<svg", f'<svg width="{size}" height="{size}"', 1).encode(), "SVG")
+        result.addPixmap(picture)
+    return result

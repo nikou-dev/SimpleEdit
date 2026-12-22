@@ -7,11 +7,12 @@ python simpleedit.py --unregister   remove it
 import ctypes
 import sys
 
-from PySide6.QtCore import Qt
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication, QFileDialog, QProxyStyle, QStyle
 
 from modules.ui.editor import Editor
+from modules.ui.settings import load_theme
+from modules.ui.theme import set_theme
 from modules.windows_menu.context_menu import EXTENSIONS, ICON, register, unregister
 
 
@@ -32,7 +33,7 @@ def main():
     ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SimpleEdit")
     app = QApplication(sys.argv)
     app.setStyle(Style())
-    app.styleHints().setColorScheme(Qt.ColorScheme.Dark)  # the icons are made for dark
+    set_theme(load_theme())
     app.setWindowIcon(QIcon(str(ICON)))
     path = argument or QFileDialog.getOpenFileName(
         None, "Open video", "", f"Videos (*{' *'.join(EXTENSIONS)});;All files (*)")[0]

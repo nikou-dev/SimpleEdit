@@ -2,14 +2,15 @@ import os
 from pathlib import Path
 
 from PySide6.QtCore import QFile, QProcess, Qt, QUrl
-from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtMultimedia import QAudioOutput, QMediaMetaData, QMediaPlayer
 from PySide6.QtMultimediaWidgets import QVideoWidget
 from PySide6.QtWidgets import QFileDialog, QLabel, QMessageBox, QProgressDialog, QVBoxLayout, QWidget
 
 from modules.core.cuts import Cuts
 from modules.core.ffmpeg import ffmpeg_args, find_ffmpeg
-from modules.ui.settings import SettingsDialog, load_keys
+from modules.ui.settings import SettingsDialog, load_keys, load_theme
+from modules.ui.theme import color, set_theme
 from modules.ui.timeline import Timeline
 from modules.ui.toolbar import Toolbar
 
@@ -65,10 +66,11 @@ class Editor(QWidget):
         self.buttons = self.toolbar.buttons
         self.time = self.toolbar.time
         self.result = QLabel()
-        self.result.setStyleSheet("color: #8a8a96;")
         self.set_enabled(False)
         self.keys = load_keys()
         self.apply_keys()
+        self.apply_theme()
+        QGuiApplication.styleHints().colorSchemeChanged.connect(self.apply_theme)
 
         layout = QVBoxLayout(self)
         layout.addWidget(video, 1)
@@ -112,10 +114,17 @@ class Editor(QWidget):
         self.toolbar.show_keys(self.keys)
 
     def open_settings(self):
-        dialog = SettingsDialog(self.keys, self)
+        dialog = SettingsDialog(self.keys, load_theme(), self)
         if dialog.exec():
             self.keys = dialog.keys()
             self.apply_keys()
+            set_theme(dialog.theme.currentText())
+
+    def apply_theme(self):
+        """Also runs when Windows switches between light and dark."""
+        self.toolbar.apply_theme()
+        self.result.setStyleSheet(f"color: {color('faint text').name()};")
+        self.timeline.update()
 
     def loaded(self, duration):
         if duration > 0 and not self.cuts:

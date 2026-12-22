@@ -166,13 +166,18 @@ assert [label(s) for s in (0, 7, 65, 3605)] == ["0:00", "0:07", "1:05", "1:00:05
 with tempfile.TemporaryDirectory() as folder:
     settings.SETTINGS = Path(folder, "SimpleEdit", "settings.json")
     assert settings.load_keys() == settings.DEFAULT_KEYS
-    settings.save_keys({**settings.DEFAULT_KEYS, "Split": "X", "Undo": ""})
+    shown = [name for column in settings.COLUMNS for names in column.values() for name in names]
+    assert sorted(shown) == sorted(["Theme", *settings.DEFAULT_KEYS])  # every setting has a place in the window
+    assert settings.load_theme() == "System"
+    settings.save_settings({**settings.DEFAULT_KEYS, "Split": "X", "Undo": ""}, "Light")
+    assert settings.load_theme() == "Light"
     assert settings.load_keys() == {**settings.DEFAULT_KEYS, "Split": "X", "Undo": ""}
     settings.SETTINGS.write_text('{"keybinds": {"Split": "Ctrl+Right"}}')
     assert settings.load_keys() == {**settings.DEFAULT_KEYS, "Split": "Ctrl+Right", "Next clip": ""}
-    for broken in ("", "[]", '{"keybinds": 3}', '{"keybinds": {"Split": 5, "Nope": "Q"}}'):
+    assert settings.load_theme() == "System"  # saved before there were themes
+    for broken in ("", "[]", '{"keybinds": 3, "theme": "Pink"}', '{"theme": []}', '{"keybinds": {"Split": 5, "Nope": "Q"}}'):
         settings.SETTINGS.write_text(broken)
-        assert settings.load_keys() == settings.DEFAULT_KEYS, broken
+        assert settings.load_keys() == settings.DEFAULT_KEYS and settings.load_theme() == "System", broken
 
     for tracks in (0, 2):
         source, output = Path(folder, f"in {tracks}.mkv"), Path(folder, f"out {tracks}.mp4")

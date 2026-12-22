@@ -13,6 +13,7 @@ A simple, fast video trimmer for Windows. Right-click a video, choose **Edit in 
 - Timeline with video frames, an audio waveform, time markers, a right-click menu and multi-select (Ctrl+click)
 - Preview that skips the deleted parts
 - Undo and redo
+- Light and dark mode, following Windows by default
 - Keybinds you can change in the settings
 - Exports to a new MP4, or overwrites the original and keeps the old one in the Recycle Bin
 

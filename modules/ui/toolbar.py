@@ -1,31 +1,32 @@
-from pathlib import Path
-
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QIcon, QKeySequence
+from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QToolButton, QWidget
 
-ICONS = Path(__file__).resolve().parent.parent / "assets" / "icons"
+from modules.ui.theme import icon as load_icon, styled
+
 STYLE = """
 QToolButton { border: none; border-radius: 6px; padding: 7px; }
-QToolButton:hover { background: #34343f; }
-QToolButton:pressed { background: #454552; }
-QToolButton#play { background: white; border-radius: 20px; padding: 9px; }
-QToolButton#play:hover { background: #dcdce6; }
-QToolButton#play:disabled { background: #6c6c78; }
-QToolButton#export { background: #2a2a33; color: #e4e4ec; padding: 7px 12px; }
-QToolButton#export:hover { background: #34343f; }
-QToolButton#export:pressed { background: #454552; }
-QToolButton#export:disabled { color: #6c6c78; }
+QToolButton:hover { background: {hover}; }
+QToolButton:pressed { background: {pressed}; }
+QLabel#time { color: {icon}; }
+QToolButton#play { background: {play}; border-radius: 20px; padding: 9px; }
+QToolButton#play:hover { background: {play hover}; }
+QToolButton#play:disabled { background: {dim}; }
+QToolButton#export { background: {button}; color: {icon}; padding: 7px 12px; }
+QToolButton#export:hover { background: {hover}; }
+QToolButton#export:pressed { background: {pressed}; }
+QToolButton#export:disabled { color: {dim}; }
 """
 
 
 class Toolbar(QWidget):
     def __init__(self, actions):
         super().__init__()
-        self.setStyleSheet(STYLE)
         self.actions_by_name = actions
         self.buttons = {}
+        self.icons = {}
         self.time = QLabel()
+        self.time.setObjectName("time")
 
         tools = QHBoxLayout()
         for name, icon in (("Undo", "undo"), ("Redo", "redo"), ("Split", "split"), ("Trim start", "trim-start"),
@@ -59,6 +60,12 @@ class Toolbar(QWidget):
         for column, part in enumerate((tools, transport, right)):
             layout.addLayout(part, 0, column)
             layout.setColumnStretch(column, column != 1)
+        self.apply_theme()
+
+    def apply_theme(self):
+        self.setStyleSheet(styled(STYLE))
+        for name, icon in self.icons.items():
+            self.set_icon(name, icon)
 
     def button(self, name, icon):
         button = self.buttons[name] = QToolButton()
@@ -71,7 +78,8 @@ class Toolbar(QWidget):
         return button
 
     def set_icon(self, name, icon):
-        self.buttons[name].setIcon(QIcon(str(ICONS / f"{icon}.svg")))
+        self.icons[name] = icon
+        self.buttons[name].setIcon(load_icon(icon))
 
     def show_keys(self, keys):
         for name, button in self.buttons.items():
