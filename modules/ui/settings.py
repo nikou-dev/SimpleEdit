@@ -18,6 +18,8 @@ DEFAULT_KEYS = {
     "Export": "Ctrl+S",
     "Undo": "Ctrl+Z",
     "Redo": "Ctrl+Y",
+    "Previous clip": "Ctrl+Left",
+    "Next clip": "Ctrl+Right",
     "Back one frame": "Left",
     "Forward one frame": "Right",
     "Back one second": "Shift+Left",
@@ -30,7 +32,8 @@ def load_keys():
     """Saved keys over the defaults; a missing or broken file means defaults."""
     try:
         saved = json.loads(SETTINGS.read_text(encoding="utf-8"))["keybinds"]
-        return {name: saved[name] if isinstance(saved.get(name), str) else key
+        # An action added since the file was saved gets no key if its default is already taken.
+        return {name: saved[name] if isinstance(saved.get(name), str) else "" if key in saved.values() else key
                 for name, key in DEFAULT_KEYS.items()}
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return dict(DEFAULT_KEYS)

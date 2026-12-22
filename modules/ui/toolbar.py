@@ -34,12 +34,12 @@ class Toolbar(QWidget):
         tools.addStretch()
 
         transport = QHBoxLayout()
-        transport.addWidget(self.button("Back one frame", "step-back"))
+        transport.addWidget(self.button("Previous clip", "step-back"))
         play = self.button("Play / Pause", "play")
         play.setObjectName("play")
         play.setIconSize(QSize(22, 22))
         transport.addWidget(play)
-        transport.addWidget(self.button("Forward one frame", "step-forward"))
+        transport.addWidget(self.button("Next clip", "step-forward"))
 
         right = QHBoxLayout()
         right.addSpacing(8)

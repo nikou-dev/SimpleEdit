@@ -51,6 +51,16 @@ assert group.kept() == [[6000, 9000]]
 group.toggle(0, 3000)  # both are removed, so both come back
 assert group.kept() == [[0, 9000]]
 
+clips = Cuts(10000)
+for pos in (2000, 4000, 6000, 8000):
+    clips.split(pos)
+clips.toggle(0, 4000, 8000)  # kept: 2000-4000 and 6000-8000
+assert [clips.previous_clip(pos) for pos in (9000, 7000, 6000, 5000, 3000, 2000, 500)] == [
+    6000, 6000, 2000, 2000, 2000, 2000, 2000]
+assert [clips.next_clip(pos) for pos in (0, 2000, 5000, 6000, 9000)] == [2000, 6000, 6000, 7999, 7999]
+clips.toggle(2000, 6000)
+assert clips.previous_clip(5000) == clips.next_clip(5000) == 5000  # nothing kept
+
 assert ruler_step(200)[0] == 1  # short clip: every second
 assert ruler_step(40)[0] == 2
 assert ruler_step(1000 / 3600)[0] == 300  # an hour in 1000 pixels
@@ -62,6 +72,8 @@ with tempfile.TemporaryDirectory() as folder:
     assert settings.load_keys() == settings.DEFAULT_KEYS
     settings.save_keys({**settings.DEFAULT_KEYS, "Split": "X", "Undo": ""})
     assert settings.load_keys() == {**settings.DEFAULT_KEYS, "Split": "X", "Undo": ""}
+    settings.SETTINGS.write_text('{"keybinds": {"Split": "Ctrl+Right"}}')
+    assert settings.load_keys() == {**settings.DEFAULT_KEYS, "Split": "Ctrl+Right", "Next clip": ""}
     for broken in ("", "[]", '{"keybinds": 3}', '{"keybinds": {"Split": 5, "Nope": "Q"}}'):
         settings.SETTINGS.write_text(broken)
         assert settings.load_keys() == settings.DEFAULT_KEYS, broken

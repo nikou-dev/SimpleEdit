@@ -50,6 +50,17 @@ class Cuts:
             if (piece[1] <= pos) if before else (piece[0] >= pos):
                 piece[2] = False
 
+    def previous_clip(self, pos):
+        """The closest start of a kept piece before pos, or the very first one."""
+        starts = [start for start, _, keep in self.pieces if keep]
+        return max((start for start in starts if start < pos), default=starts[0] if starts else pos)
+
+    def next_clip(self, pos):
+        """The next start of a kept piece, or the end of the last one."""
+        starts = [start for start, _, keep in self.pieces if keep and start > pos]
+        ranges = self.kept()
+        return starts[0] if starts else ranges[-1][1] - 1 if ranges else pos
+
     def kept(self):
         """Ranges to export, with untouched splits joined back together."""
         ranges = []

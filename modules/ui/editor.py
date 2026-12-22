@@ -43,6 +43,8 @@ class Editor(QWidget):
             "Export": self.export,
             "Undo": self.undo,
             "Redo": self.redo,
+            "Previous clip": self.previous_clip,
+            "Next clip": lambda: self.player.setPosition(self.cuts.next_clip(self.player.position())),
             "Back one frame": lambda: self.step(-self.frame_ms()),
             "Forward one frame": lambda: self.step(self.frame_ms()),
             "Back one second": lambda: self.step(-1000),
@@ -121,6 +123,7 @@ class Editor(QWidget):
                 self.player.setPosition(following[0])
             else:
                 self.player.pause()
+                self.player.setPosition(self.cuts.next_clip(pos))  # back from the overshoot to the end
         self.timeline.pos = pos
         self.timeline.update()
         self.toolbar.set_icon("Remove / Restore", "delete" if self.cuts.any_kept(self.timeline.targets()) else "restore")
@@ -152,6 +155,11 @@ class Editor(QWidget):
     def step(self, ms):
         self.player.pause()
         self.player.setPosition(max(0, min(self.player.position() + ms, self.cuts.pieces[-1][1] - 1)))
+
+    def previous_clip(self):
+        # While playing, a second press shortly after the first still reaches the clip before.
+        margin = 500 if self.player.isPlaying() else 0
+        self.player.setPosition(self.cuts.previous_clip(self.player.position() - margin))
 
     def play_pause(self):
         if self.player.isPlaying():
