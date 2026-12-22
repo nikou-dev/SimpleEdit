@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <rect width="256" height="256" rx="52" fill="#1d2233"/>
+  <!-- bolt, cut in two -->
+  <g fill="#ffd23f" stroke="#ffd23f" stroke-width="6" stroke-linejoin="round">
+    <path d="M150 16H216L190 78H226L212 100L118 86Z"/>
+    <path d="M128 158L206 170L122 242L144 180H112Z"/>
+  </g>
+  <!-- scissors -->
+  <g stroke="#1d2233" stroke-width="34" stroke-linecap="round"><path d="M62 88L232 154M62 168L232 102"/></g>
+  <g fill="none" stroke-linecap="round">
+    <path d="M100 113L232 154L118 134ZM100 143L232 102L118 122Z" fill="#f2f5fa" stroke="#f2f5fa" stroke-width="10" stroke-linejoin="round"/>
+    <path d="M66 94L112 128M66 162L112 128" stroke="#ff5a5f" stroke-width="18"/>
+    <circle cx="48" cy="78" r="25" stroke="#ff5a5f" stroke-width="16"/>
+    <circle cx="48" cy="178" r="25" stroke="#ff5a5f" stroke-width="16"/>
+  </g>
+  <circle cx="114" cy="128" r="7" fill="#1d2233"/>
+</svg>

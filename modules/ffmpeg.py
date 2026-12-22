@@ -1,0 +1,15 @@
+def ffmpeg_args(source, ranges, audio_tracks, output):
+    args = ["-y", "-nostdin", "-loglevel", "error", "-progress", "pipe:1"]
+    for start, end in ranges:
+        args += ["-ss", str(start / 1000), "-t", str((end - start) / 1000), "-i", str(source)]
+    inputs = "".join(f"[{i}:v:0]" + "".join(f"[{i}:a:{a}]" for a in range(audio_tracks))
+                     for i in range(len(ranges)))
+    audio_labels = [f"[a{a}]" for a in range(audio_tracks)]
+    # H.264 needs even dimensions, so pad odd ones by a pixel.
+    graph = (f"{inputs}concat=n={len(ranges)}:v=1:a={audio_tracks}[joined]{''.join(audio_labels)};"
+             "[joined]pad=ceil(iw/2)*2:ceil(ih/2)*2[v]")
+    args += ["-filter_complex", graph]
+    for label in ["[v]", *audio_labels]:
+        args += ["-map", label]
+    return args + ["-c:v", "libx264", "-crf", "18", "-preset", "veryfast", "-pix_fmt", "yuv420p",
+                   "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(output)]
