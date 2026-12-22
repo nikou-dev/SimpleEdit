@@ -9,6 +9,7 @@ from modules.ui.thumbnails import Thumbnails
 MARGIN = 14  # room for the playhead handle and the first label
 RULER = 28
 TRACK = 72
+SNAP = 8  # pixels from the playhead where a dragged side jumps to it
 GRAB = 6  # pixels around the side of a clip where it can be dragged
 LABEL_GAP = 80
 # Seconds between labels, and into how many parts the dots divide that.
@@ -76,14 +77,15 @@ class Timeline(QWidget):
 
     def load_thumbnails(self):
         if self.thumbnails.pictures:
-            self.thumbnails.load([time for _, time in self.slots()])
+            self.thumbnails.load([pos for clip in self.cuts.visible() for part in clip.ranges
+                                  for _, pos in self.slots(*part)])
 
-    def slots(self):
-        """The left edge of every picture along the timeline, and the time in the middle of its visible part."""
-        width = self.picture_width()
-        end = self.width() - MARGIN
-        lefts = [MARGIN + i * width for i in range(math.ceil((end - MARGIN) / width))]
-        return [(left, self.time_at((left + min(left + width, end)) / 2)) for left in lefts]
+    def slots(self, start, end):
+        """The pictures that cover this part of the video: pixels from the start of the video to
+        the left edge of the picture, and the position in the middle of it."""
+        width, scale = self.picture_width(), self.scale()
+        return [(i * width, min(int((i + 0.5) * width / scale), self.cuts.duration - 1))
+                for i in range(int(start * scale / width), math.ceil(end * scale / width))]
 
     def picture_width(self):
         picture = next(iter(self.thumbnails.pictures.values()))
@@ -93,15 +95,21 @@ class Timeline(QWidget):
         self.resized.start()
 
     def duration(self):
-        return self.cuts.duration
+        return self.cuts.total()
 
     def targets(self):
         """Positions of the selected clips, or else of the one under the playhead."""
         return sorted(self.selected) or [self.pos]
 
     def scale(self):
-        """Pixels per millisecond."""
-        return (self.width() - 2 * MARGIN) / self.duration()
+        """Pixels per millisecond. It stays the same while a side is dragged, to keep it under the mouse."""
+        return self.edge_scale if self.edge else (self.width() - 2 * MARGIN) / self.duration()
+
+    def left(self):
+        """Where the timeline starts. With clips hidden, a dragged left side pulls along what is before it."""
+        if self.edge and not self.edge[1]:
+            return MARGIN + (self.edge_total - self.duration()) * self.scale()
+        return MARGIN
 
     def time_at(self, x):
         return max(0, min(int((x - MARGIN) / self.scale()), self.duration() - 1))
@@ -130,7 +138,7 @@ class Timeline(QWidget):
         painter.setFont(font)
         step, parts = ruler_step(self.scale() * 1000)
         for i in range(self.duration() * parts // (step * 1000) + 1):
-            x = MARGIN + i * step * 1000 / parts * self.scale()
+            x = self.left() + i * step * 1000 / parts * self.scale()
             if i % parts == 0:
                 painter.setPen(QColor("#b4b4c0"))
                 text = label(i // parts * step)
@@ -145,13 +153,18 @@ class Timeline(QWidget):
     def layout(self):
         """Every clip with its left edge and width. While a clip is dragged around they are small squares."""
         if not self.moving:
-            return {clip: (MARGIN + start * self.scale(), (end - start) * self.scale())
+            return {clip: (self.left() + start * self.scale(), (end - start) * self.scale())
                     for start, end, clip in self.cuts.spans()}
-        clips = [clip for clip in self.cuts.clips if clip != self.moving]
+        clips = [clip for clip in self.cuts.visible() if clip != self.moving]
         clips.insert(self.move_to, self.moving)
         places = {clip: (self.row + i * self.pitch, self.pitch) for i, clip in enumerate(clips)}
         places[self.moving] = (self.move_x - self.pitch / 2, self.pitch)
         return places
+
+    def slide(self):
+        """Call before a change, to let the clips slide to their new places."""
+        self.shown = self.layout()
+        self.animation.start()
 
     def animate(self):
         """One step towards the layout, so that clips slide into place."""
@@ -170,7 +183,10 @@ class Timeline(QWidget):
         self.update()
 
     def paint_clips(self, painter):
-        highlighted = [self.moving] if self.moving else [self.cuts.at(pos) for pos in self.targets()]
+        if self.moving:
+            highlighted = [self.moving]
+        else:
+            highlighted = [self.cuts.at(pos) for pos in ([self.edge_pos] if self.edge else self.targets())]
         places = self.shown or self.layout()
         # The dragged clip comes last, on top of the others.
         for clip in sorted(places, key=lambda clip: clip == self.moving):
@@ -219,15 +235,14 @@ class Timeline(QWidget):
         for start, end in clip.ranges:
             part = QRectF(left, rect.top(), (end - start) * scale, TRACK)
             painter.setClipRect(rect & part)
-            for x, time in self.slots():
-                x += left - MARGIN - start * scale
-                if x < part.right() and x + width > part.left():
-                    picture = self.thumbnails.nearest(time)
-                    painter.drawPixmap(QRectF(x, rect.top(), width, TRACK), picture, QRectF(picture.rect()))
+            for x, pos in self.slots(start, end):
+                picture = self.thumbnails.nearest(pos)
+                painter.drawPixmap(QRectF(left + x - start * scale, rect.top(), width, TRACK), picture,
+                                   QRectF(picture.rect()))
             left = part.right()
 
     def paint_playhead(self, painter):
-        x = MARGIN + self.cuts.time(self.pos) * self.scale()
+        x = self.left() + self.cuts.time(self.pos) * self.scale()
         painter.setPen(Qt.NoPen)
         # A dark edge keeps the line visible on bright pictures.
         painter.fillRect(QRectF(x - 2, RULER, 4, self.height() - RULER), QColor(0, 0, 0, 160))
@@ -238,35 +253,57 @@ class Timeline(QWidget):
 
     def edge_at(self, x):
         """The side of a kept clip close to x, as (clip index, is it the right side)."""
-        clips, scale, found = self.cuts.clips, self.scale(), []
+        clips, scale, found = self.cuts.visible(), self.scale(), []
         for i, (start, end, clip) in enumerate(self.cuts.spans()):
             for right, time, beside in ((False, start, i - 1), (True, end, i + 1)):
                 inside = (x - MARGIN - time * scale) * (-1 if right else 1)
                 # Between two kept clips, each one is grabbed from its own half.
                 outside = 0 if 0 <= beside < len(clips) and clips[beside].keep else GRAB
                 if clip.keep and -outside <= inside <= min(GRAB, (end - start) * scale / 3):
-                    found.append((abs(inside), i, right))
+                    found.append((abs(inside), self.cuts.clips.index(clip), right))
         return min(found)[1:] if found else None
 
+    def distance_to_playhead(self, index, right):
+        """How far this side has to move to end up at the playhead, or None if it can't."""
+        cuts, clip = self.cuts, self.cuts.clips[index]
+        if cuts.at(self.pos) == clip:
+            distance = cuts.offset(self.pos) - (clip.length() if right else 0)
+        else:
+            distance = self.pos - (clip.ranges[-1][1] if right else clip.ranges[0][0])
+            before = cuts.clips
+            cuts.clips = before[:]  # only to try it
+            reached = cuts.move_edge(index, right, distance) == self.pos
+            cuts.clips = before
+            if not reached:
+                return None
+        return distance if abs(distance) * self.scale() >= 1 else 0
+
     def drag_edge(self, x):
-        self.edge_by = round((x - self.press_x) / self.scale())
+        by = round((x - self.press_x) / self.scale())
+        if self.edge_snap is not None and abs(by - self.edge_snap) * self.scale() <= SNAP:
+            by = self.edge_snap
+        self.edge_by = by
         self.cuts.clips = self.edge_before[:]
-        side = self.cuts.move_edge(*self.edge, self.edge_by)
-        self.edge_dragged.emit(side - 1 if self.edge[1] else side)
+        side = self.cuts.move_edge(*self.edge, by)
+        self.edge_pos = side - 1 if self.edge[1] else side
+        self.edge_dragged.emit(self.edge_pos)
 
     def drop_edge(self, x):
+        by = self.edge_by
+        if by is not None and self.cuts.hide:
+            self.slide()
         edge, self.edge = self.edge, None
         self.cuts.clips = self.edge_before
-        if self.edge_by:
-            self.edge_moved.emit(*edge, self.edge_by)
+        if by is not None:
+            self.edge_moved.emit(*edge, by)
         else:
             self.seek.emit(self.pos_at(x))
             self.selection_changed.emit()
 
     def start_moving(self):
         self.shown = self.layout()
-        self.moving = self.cuts.clips[self.pressed]
-        count, room = len(self.cuts.clips), self.width() - 2 * MARGIN
+        self.moving = self.cuts.visible()[self.pressed]
+        count, room = len(self.cuts.visible()), self.width() - 2 * MARGIN
         self.pitch = min(TRACK + 6, room / count)
         # The squares gather around the mouse, as far as they fit.
         self.row = max(MARGIN, min(self.press_x - (self.pressed + 0.5) * self.pitch,
@@ -280,7 +317,7 @@ class Timeline(QWidget):
         if not self.moving:
             self.start_moving()
         if self.move_to != self.pressed or abs(x - self.press_x) > self.pitch / 2:
-            self.move_to = max(0, min(int((x - self.row) // self.pitch), len(self.cuts.clips) - 1))
+            self.move_to = max(0, min(int((x - self.row) // self.pitch), len(self.cuts.visible()) - 1))
 
     def drop_clip(self):
         self.moving = None
@@ -295,7 +332,12 @@ class Timeline(QWidget):
         on_ruler = event.position().y() < RULER
         self.pressed = None
         if not control and not on_ruler and (edge := self.edge_at(x)):
-            self.edge, self.edge_by, self.edge_before = edge, 0, self.cuts.clips
+            # edge_by stays None for a plain click.
+            self.edge_scale, self.edge_total, self.edge_by = self.scale(), self.duration(), None
+            self.edge, self.edge_before = edge, self.cuts.clips
+            self.edge_snap = self.distance_to_playhead(*edge)
+            ranges = self.cuts.clips[edge[0]].ranges
+            self.edge_pos = ranges[-1][1] - 1 if edge[1] else ranges[0][0]
             self.selected.clear()
             return
         if control:
@@ -309,8 +351,8 @@ class Timeline(QWidget):
         else:
             self.selected.clear()
             self.seek.emit(self.pos_at(x))
-            if not on_ruler and len(self.cuts.clips) > 1:
-                self.pressed = self.cuts.index(self.pos_at(x))
+            if not on_ruler and len(self.cuts.visible()) > 1:
+                self.pressed = self.cuts.visible().index(self.cuts.at(self.pos_at(x)))
         self.selection_changed.emit()
 
     def mouseMoveEvent(self, event):
@@ -322,7 +364,7 @@ class Timeline(QWidget):
             self.drop(x)  # the release got lost
         elif self.edge:
             # A few pixels of movement still count as a click.
-            if self.edge_by or abs(x - self.press_x) >= 3:
+            if self.edge_by is not None or abs(x - self.press_x) >= 3:
                 self.drag_edge(x)
         elif not event.buttons():
             on_edge = event.position().y() >= RULER and self.edge_at(x)

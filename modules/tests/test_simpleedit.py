@@ -135,6 +135,26 @@ merged.toggle(100)
 assert dragged(merged, 0, True, -4000) == [(0, 2000, True), ([(2000, 3000), (6000, 9000)], False), (3000, 6000, False)]
 assert dragged(merged, 0, True, 1500) == [(0, 3500, True), (6000, 9000, False), (3500, 6000, False)]
 
+hidden = cut_at(9000, 2000, 4000, 6000, 8000, removed=[2000, 6000])  # A x B y C
+hidden.hide = True
+assert [clip.ranges[0][0] for clip in hidden.visible()] == [0, 4000, 8000]
+assert hidden.total() == 5000
+assert [hidden.time(pos) for pos in (1000, 2500, 4000, 7000, 8500)] == [1000, 2000, 2000, 4000, 4500]
+assert [hidden.pos(time) for time in (0, 1999, 2000, 4500, 9999)] == [0, 1999, 4000, 8500, 8999]
+before = clips(hidden)
+hidden.move(1, 1)
+assert clips(hidden) == before  # dropped where it was, although something hidden is in between
+hidden.move(2, 0)
+assert [clip[0] for clip in clips(hidden)] == [8000, 0, 2000, 4000, 6000]
+hidden.move(0, 2)
+assert [clip[0] for clip in clips(hidden)] == [0, 2000, 4000, 8000, 6000]
+hidden.split(5000)
+assert hidden.play_on(4500, 4600) == 4600 and hidden.play_on(2500, 2600) == 4000
+hidden.trim(5000, True)
+assert hidden.kept() == ((5000, 6000), (8000, 9000))
+hidden.toggle(5000, 8000)
+assert hidden.total() == 9000 and hidden.time(8000) == 6000  # nothing kept, so everything shows
+
 assert ruler_step(200)[0] == 1  # short clip: every second
 assert ruler_step(40)[0] == 2
 assert ruler_step(1000 / 3600)[0] == 300  # an hour in 1000 pixels

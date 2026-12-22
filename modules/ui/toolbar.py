@@ -29,7 +29,8 @@ class Toolbar(QWidget):
 
         tools = QHBoxLayout()
         for name, icon in (("Undo", "undo"), ("Redo", "redo"), ("Split", "split"), ("Trim start", "trim-start"),
-                           ("Trim end", "trim-end"), ("Remove / Restore", "delete")):
+                           ("Trim end", "trim-end"), ("Remove / Restore", "delete"),
+                           ("Show / Hide removed", "hide-removed")):
             tools.addWidget(self.button(name, icon))
         tools.addStretch()
 

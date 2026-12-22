@@ -15,6 +15,7 @@ DEFAULT_KEYS = {
     "Trim end": "O",
     "Split": "S",
     "Remove / Restore": "Delete",
+    "Show / Hide removed": "H",
     "Export": "Ctrl+S",
     "Undo": "Ctrl+Z",
     "Redo": "Ctrl+Y",

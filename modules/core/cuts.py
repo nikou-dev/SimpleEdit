@@ -38,10 +38,12 @@ def cut(ranges, length):
 
 class Cuts:
     """The clips in timeline order. Together they always hold every moment of the video exactly once,
-    so a position in the video (pos) also tells the clip. A "time" is a place on the timeline."""
+    so a position in the video (pos) also tells the clip. A "time" is a place on the timeline,
+    which leaves out the removed clips when they are hidden."""
 
     def __init__(self, duration):
         self.duration = duration
+        self.hide = False
         self.clips = [Clip(((0, duration),))]
         self.undos = []
         self.redos = []
@@ -64,39 +66,56 @@ class Cuts:
             self.undos.append(self.clips)
             self.clips = self.redos.pop()
 
+    def visible(self):
+        """The clips on the timeline. With nothing kept there would be none, so then hiding has no effect."""
+        kept = [clip for clip in self.clips if clip.keep]
+        return kept if self.hide and kept else self.clips
+
+    def total(self):
+        return sum(clip.length() for clip in self.visible())
+
     def spans(self):
-        """Every clip with its start and end time."""
+        """Every visible clip with its start and end time."""
         time = 0
-        for clip in self.clips:
+        for clip in self.visible():
             yield time, time + clip.length(), clip
             time += clip.length()
 
     def time(self, pos):
-        pos = max(0, min(pos, self.duration - 1))
-        time = 0
-        for start, end in (part for clip in self.clips for part in clip.ranges):
-            if start <= pos < end:
-                return time + pos - start
-            time += end - start
+        """For a position in a hidden clip, this is where the next visible one starts."""
+        index, visible = self.index(pos), self.visible()
+        time = sum(clip.length() for clip in self.clips[:index] if clip in visible)
+        if self.clips[index] in visible:
+            time += self.offset(pos)
+        return min(time, self.total() - 1)
 
     def pos(self, time):
-        time = max(0, min(time, self.duration - 1))
-        for start, end in (part for clip in self.clips for part in clip.ranges):
+        time = max(0, min(time, self.total() - 1))
+        for start, end in (part for clip in self.visible() for part in clip.ranges):
             if time < end - start:
                 return start + time
             time -= end - start
 
+    def offset(self, pos):
+        """How far into its clip a position is."""
+        pos = max(0, min(pos, self.duration - 1))
+        offset = 0
+        for start, end in self.at(pos).ranges:
+            if start <= pos < end:
+                return offset + pos - start
+            offset += end - start
+
     def index(self, pos):
-        time = self.time(pos)
-        return next(i for i, (_, end, _) in enumerate(self.spans()) if time < end)
+        pos = max(0, min(pos, self.duration - 1))
+        return next(i for i, clip in enumerate(self.clips)
+                    if any(start <= pos < end for start, end in clip.ranges))
 
     def at(self, pos):
         return self.clips[self.index(pos)]
 
     def split(self, pos):
         i = self.index(pos)
-        start = list(self.spans())[i][0]
-        parts = cut(self.clips[i].ranges, self.time(pos) - start)
+        parts = cut(self.clips[i].ranges, self.offset(pos))
         self.clips[i:i + 1] = [replace(self.clips[i], ranges=part) for part in parts if part]
 
     def kept_indexes(self, positions):
@@ -111,12 +130,17 @@ class Cuts:
     def trim(self, pos, before):
         """Remove everything before (or after) pos on the timeline."""
         self.split(pos)
-        time = self.time(pos)
-        self.clips = [replace(clip, keep=False) if (start < time if before else start >= time) else clip
-                      for start, _, clip in self.spans()]
+        index = self.index(pos)
+        self.clips = [replace(clip, keep=False) if (i < index if before else i >= index) else clip
+                      for i, clip in enumerate(self.clips)]
 
     def move(self, index, to):
-        self.clips.insert(to, self.clips.pop(index))
+        """Both count only the visible clips."""
+        others = self.visible()[:]
+        clip = others.pop(index)
+        if index != to:
+            self.clips.remove(clip)
+            self.clips.insert(self.clips.index(others[to - 1]) + 1 if to else self.clips.index(others[0]), clip)
 
     def merge(self, *positions):
         """Join the kept clips at these positions into one, where the first of them is."""
@@ -187,8 +211,7 @@ class Cuts:
         for i, (start, end) in enumerate(ranges):
             if start <= last < end:
                 return pos if pos < end else ranges[i + 1][0] if i + 1 < len(ranges) else None
-        time = self.time(last)
-        return next((start for start, _ in ranges if self.time(start) > time), None)
+        return next((clip.ranges[0][0] for clip in self.clips[self.index(last):] if clip.keep), None)
 
     def kept(self):
         """Ranges to play and export, in order."""

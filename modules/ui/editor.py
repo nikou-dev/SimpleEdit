@@ -40,6 +40,7 @@ class Editor(QWidget):
             "Trim end": lambda: self.edit(self.cuts.trim, self.player.position(), False),
             "Split": lambda: self.edit(self.cuts.split, self.player.position()),
             "Remove / Restore": lambda: self.edit(self.cuts.toggle, *self.timeline.targets()),
+            "Show / Hide removed": self.toggle_hidden,
             "Export": self.export,
             "Undo": self.undo,
             "Redo": self.redo,
@@ -56,7 +57,8 @@ class Editor(QWidget):
             self.shortcuts[name] = QShortcut(self)
             self.shortcuts[name].activated.connect(lambda action=action: self.timeline.busy() or action())
 
-        for name in ("Play / Pause", "Trim start", "Trim end", "Split", "Remove / Restore", "Export", "Settings"):
+        for name in ("Play / Pause", "Trim start", "Trim end", "Split", "Remove / Restore",
+                     "Show / Hide removed", "Export", "Settings"):
             self.shortcuts[name].setAutoRepeat(False)
 
         self.toolbar = Toolbar(actions)
@@ -78,7 +80,7 @@ class Editor(QWidget):
         self.timeline.split.connect(lambda pos: self.edit(self.cuts.split, pos))
         self.timeline.toggle.connect(lambda targets: self.edit(self.cuts.toggle, *targets))
         self.timeline.edge_dragged.connect(self.show_edge)
-        self.timeline.edge_moved.connect(lambda *edge: self.edit(self.cuts.move_edge, *edge))
+        self.timeline.edge_moved.connect(self.move_edge)
         self.timeline.moved.connect(lambda *places: self.edit(self.cuts.move, *places))
         self.timeline.merge.connect(lambda targets: self.edit(self.cuts.merge, *targets))
         self.timeline.selection_changed.connect(lambda: self.moved(self.player.position()))
@@ -135,13 +137,15 @@ class Editor(QWidget):
                 self.go(following)
                 return
         self.last = pos
-        self.timeline.pos = pos
+        if not self.timeline.edge:  # then the playhead stays, for the side to snap to
+            self.timeline.pos = pos
         self.timeline.update()
+        self.toolbar.set_icon("Show / Hide removed", "show-removed" if self.cuts.hide else "hide-removed")
         self.toolbar.set_icon("Remove / Restore", "delete" if self.cuts.kept_indexes(self.timeline.targets()) else "restore")
         self.buttons["Undo"].setEnabled(bool(self.cuts.undos))
         self.buttons["Redo"].setEnabled(bool(self.cuts.redos))
         length = sum(end - start for start, end in self.cuts.kept())
-        self.time.setText(f"{timecode(self.cuts.time(pos))} / {timecode(self.cuts.duration)}")
+        self.time.setText(f"{timecode(self.cuts.time(pos))} / {timecode(self.cuts.total())}")
         self.result.setText(f"Result: {timecode(length)}")
 
     def go(self, pos):
@@ -174,7 +178,21 @@ class Editor(QWidget):
 
     def changed(self):
         self.timeline.selected.clear()
+        pos = self.player.position()
+        visible = self.cuts.pos(self.cuts.time(pos))
+        if self.cuts.at(pos) != self.cuts.at(visible):
+            self.go(visible)  # its clip was just hidden
         self.moved(self.player.position())
+        self.timeline.resized.start()  # with clips hidden, the others get more room and show other frames
+
+    def move_edge(self, *edge):
+        self.player.setPosition(self.timeline.pos)  # back from the preview of the side
+        self.edit(self.cuts.move_edge, *edge)
+
+    def toggle_hidden(self):
+        self.timeline.slide()
+        self.cuts.hide = not self.cuts.hide
+        self.changed()
 
     def undo(self):
         self.cuts.undo()

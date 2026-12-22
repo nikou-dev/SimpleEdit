@@ -7,7 +7,8 @@ A simple, fast video trimmer for Windows. Right-click a video, choose **Edit in 
 ## Features
 
 - Trim the start and end, split the clip, and delete or restore parts
-- Drag the sides of a clip to make it shorter or longer
+- Drag the sides of a clip to make it shorter or longer, snapping to the playhead
+- Hide the removed parts to focus on the rest
 - Drag clips to rearrange them, and merge several into one
 - Timeline with video frames, time markers, a right-click menu and multi-select (Ctrl+click)
 - Preview that skips the deleted parts
@@ -36,6 +37,7 @@ To uninstall, use Windows Settings > Apps. This also removes your saved settings
 | I / O                    | Trim everything before / after the playhead                        |
 | S                        | Split at the playhead                                              |
 | Delete                   | Delete the selected clips, or restore them if they are all deleted |
+| H                        | Hide or show the removed clips                                     |
 | Ctrl+Z / Ctrl+Y          | Undo / redo                                                        |
 | Left / Right             | One frame back / forward                                           |
 | Shift+Left / Shift+Right | One second back / forward                                          |
