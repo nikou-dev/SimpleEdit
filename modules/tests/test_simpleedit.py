@@ -4,9 +4,10 @@ import tempfile
 from pathlib import Path
 
 from modules.core.cuts import Cuts
-from modules.core.ffmpeg import ffmpeg_args, thumbnail_args
+from modules.core.ffmpeg import audio_args, ffmpeg_args, thumbnail_args
 from modules.ui import settings
 from modules.ui.timeline import label, ruler_step
+from modules.ui.waveform import level
 
 
 def clips(cuts):
@@ -159,6 +160,7 @@ assert ruler_step(200)[0] == 1  # short clip: every second
 assert ruler_step(40)[0] == 2
 assert ruler_step(1000 / 3600)[0] == 300  # an hour in 1000 pixels
 assert ruler_step(0.0001)[0] == 21600
+assert [level(samples) for samples in ([0, 0], [5, -32768], [8192, -100])] == [0, 255, 128]
 assert [label(s) for s in (0, 7, 65, 3605)] == ["0:00", "0:07", "1:05", "1:00:05"]
 
 with tempfile.TemporaryDirectory() as folder:
@@ -180,6 +182,9 @@ with tempfile.TemporaryDirectory() as folder:
                         "testsrc=duration=10:size=321x241:rate=30", *sound, *maps, source], check=True)
         picture = subprocess.check_output(["ffmpeg", *thumbnail_args(source, 5000, 72)])
         assert picture[:2] == b"BM" and int.from_bytes(picture[22:26], "little") == 72
+        if tracks:
+            sound = subprocess.check_output(["ffmpeg", *audio_args(source)])
+            assert abs(len(sound) - 10 * 8000 * 2) < 2000, len(sound)
         subprocess.run(["ffmpeg", *ffmpeg_args(source, cuts.kept(), tracks, output)],
                        check=True, stdout=subprocess.DEVNULL)
         info = subprocess.check_output(["ffprobe", "-loglevel", "error", "-show_entries",

@@ -2,6 +2,8 @@ import os
 import sys
 from pathlib import Path
 
+AUDIO_RATE = 8000  # samples per second for the waveform
+
 
 def find_ffmpeg():
     """The one installed with the app, or else from PATH. shutil.which would try the video's folder first."""
@@ -31,3 +33,9 @@ def thumbnail_args(source, time, height):
     """One frame, as a picture on stdout."""
     return ["-nostdin", "-loglevel", "error", "-ss", str(time / 1000), "-i", str(source), "-map", "0:v:0",
             "-frames:v", "1", "-vf", f"scale=-2:{height}", "-c:v", "bmp", "-f", "image2pipe", "pipe:1"]
+
+
+def audio_args(source):
+    """The first audio track as 16-bit samples on stdout, with silence where it starts late or has gaps."""
+    return ["-nostdin", "-loglevel", "error", "-i", str(source), "-map", "0:a:0", "-ac", "1",
+            "-af", f"aresample={AUDIO_RATE}:async=1:first_pts=0", "-f", "s16le", "pipe:1"]

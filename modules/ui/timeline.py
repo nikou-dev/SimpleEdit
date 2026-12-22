@@ -1,14 +1,16 @@
 import math
 
-from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QLineF, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QMenu, QWidget
 
 from modules.ui.thumbnails import Thumbnails
+from modules.ui.waveform import Waveform
 
 MARGIN = 14  # room for the playhead handle and the first label
 RULER = 28
 TRACK = 72
+WAVE = 44  # height of the audio under the frames
 SNAP = 8  # pixels from the playhead where a dragged side jumps to it
 GRAB = 6  # pixels around the side of a clip where it can be dragged
 LABEL_GAP = 80
@@ -40,7 +42,7 @@ class Timeline(QWidget):
 
     def __init__(self, path):
         super().__init__()
-        self.setFixedHeight(RULER + TRACK + 4)
+        self.show_audio(False)
         self.setAccessibleName("Timeline")
         self.cuts = None
         self.pos = 0
@@ -54,6 +56,8 @@ class Timeline(QWidget):
         self.selected = set()  # start positions of the clips picked with Ctrl+click
         self.thumbnails = Thumbnails(path, round(TRACK * self.devicePixelRatioF()), self)
         self.thumbnails.loaded.connect(self.thumbnail_loaded)
+        self.waveform = Waveform(path, self)
+        self.waveform.loaded.connect(self.update)
         # Waits until resizing the window is over.
         self.resized = QTimer(self, singleShot=True, interval=300)
         self.resized.timeout.connect(self.load_thumbnails)
@@ -61,6 +65,17 @@ class Timeline(QWidget):
     def set_cuts(self, cuts):
         self.cuts = cuts
         self.thumbnails.load([0])  # the first one tells how wide they are
+        self.waveform.load()
+
+    def show_audio(self, audio):
+        """Makes room for the waveform, if the video has sound."""
+        self.clip_height = TRACK + (WAVE if audio else 0)
+        self.setFixedHeight(RULER + self.clip_height + 4)
+
+    def stop(self):
+        """Close the video file."""
+        self.thumbnails.stop()
+        self.waveform.stop()
 
     def clear(self):
         """Forget the video, because the file changed."""
@@ -191,9 +206,10 @@ class Timeline(QWidget):
         # The dragged clip comes last, on top of the others.
         for clip in sorted(places, key=lambda clip: clip == self.moving):
             left, width = places[clip]
-            rect = QRectF(left + 1, RULER, max(width - 2, 1), TRACK)
+            rect = QRectF(left + 1, RULER, max(width - 2, 1), self.clip_height)
             if self.moving:
-                rect.adjust(2, 0, -2, 0)
+                space = (self.clip_height - TRACK) / 2  # squares show no audio
+                rect.adjust(2, space, -2, -space)
             if clip == self.moving:
                 rect.translate(0, -10)
             self.paint_clip(painter, clip, rect, clip in highlighted)
@@ -209,8 +225,12 @@ class Timeline(QWidget):
             else:
                 self.paint_frames(painter, clip, rect)
             painter.restore()
-            if not clip.keep:
-                painter.fillRect(rect, QColor(30, 30, 30, 215))
+        if self.clip_height > TRACK and not self.moving:
+            painter.save()
+            self.paint_wave(painter, clip, rect)
+            painter.restore()
+        if not clip.keep:
+            painter.fillRect(rect, QColor(30, 30, 30, 215))
         painter.setBrush(Qt.NoBrush)
         if not clip.keep and rect.width() > 60:
             painter.setPen(QColor("#cccccc"))
@@ -219,8 +239,8 @@ class Timeline(QWidget):
         painter.drawRect(rect.adjusted(1, 1, -1, -1))
         if clip.keep and highlighted and rect.width() > 24 and not self.moving:
             for x in (rect.left(), rect.right() - 6):  # handles
-                painter.fillRect(QRectF(x, rect.top(), 6, TRACK), QColor("#ffd54a"))
-                painter.fillRect(QRectF(x + 2, rect.top() + TRACK / 2 - 8, 2, 16), QColor("#1e1e1e"))
+                painter.fillRect(QRectF(x, rect.top(), 6, rect.height()), QColor("#ffd54a"))
+                painter.fillRect(QRectF(x + 2, rect.center().y() - 8, 2, 16), QColor("#1e1e1e"))
 
     def paint_square(self, painter, clip, rect):
         """The frame from the middle of the clip."""
@@ -240,6 +260,24 @@ class Timeline(QWidget):
                 painter.drawPixmap(QRectF(left + x - start * scale, rect.top(), width, TRACK), picture,
                                    QRectF(picture.rect()))
             left = part.right()
+
+    def paint_wave(self, painter, clip, rect):
+        """How loud the clip is, one line per pixel."""
+        row = QRectF(rect.left(), rect.top() + TRACK, rect.width(), WAVE)
+        painter.fillRect(row, QColor("#14302f"))
+        painter.setClipRect(row & QRectF(self.rect()))
+        painter.setRenderHint(QPainter.Antialiasing, False)
+        painter.setPen(QColor("#4fd1b5"))
+        scale, middle, lines = self.scale(), row.center().y(), []
+        left = rect.left() - 1
+        for start, end in clip.ranges:
+            right = left + (end - start) * scale
+            for x in range(math.ceil(max(left, 0)), math.ceil(min(right, self.width()))):
+                pos = start + (x - left) / scale
+                height = self.waveform.loudest(pos, min(pos + 1 / scale, end)) / 255 * (WAVE / 2 - 4)
+                lines.append(QLineF(x, middle - height, x, middle + height))
+            left = right
+        painter.drawLines(lines)
 
     def paint_playhead(self, painter):
         x = self.left() + self.cuts.time(self.pos) * self.scale()

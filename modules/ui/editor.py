@@ -98,7 +98,7 @@ class Editor(QWidget):
         self.player.pause()  # shows the first frame
 
     def closeEvent(self, event):
-        self.timeline.thumbnails.stop()
+        self.timeline.stop()
         super().closeEvent(event)
 
     def set_enabled(self, enabled):
@@ -121,6 +121,7 @@ class Editor(QWidget):
         if duration > 0 and not self.cuts:
             self.cuts = Cuts(duration)
             self.timeline.set_cuts(self.cuts)
+            self.timeline.show_audio(bool(self.player.audioTracks()))
             self.set_enabled(True)
             self.moved(0)
 
@@ -242,7 +243,7 @@ class Editor(QWidget):
 
     def replace_original(self, part):
         """Swap in the finished export and open it. The original has to be closed for that."""
-        self.timeline.thumbnails.stop()
+        self.timeline.stop()
         self.player.setSource(QUrl())
         try:
             if not QFile.moveToTrash(str(self.path)):

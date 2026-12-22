@@ -10,7 +10,7 @@ A simple, fast video trimmer for Windows. Right-click a video, choose **Edit in 
 - Drag the sides of a clip to make it shorter or longer, snapping to the playhead
 - Hide the removed parts to focus on the rest
 - Drag clips to rearrange them, and merge several into one
-- Timeline with video frames, time markers, a right-click menu and multi-select (Ctrl+click)
+- Timeline with video frames, an audio waveform, time markers, a right-click menu and multi-select (Ctrl+click)
 - Preview that skips the deleted parts
 - Undo and redo
 - Keybinds you can change in the settings
