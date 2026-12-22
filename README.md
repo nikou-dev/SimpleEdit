@@ -7,11 +7,13 @@ A simple, fast video trimmer for Windows. Right-click a video, choose **Edit in 
 ## Features
 
 - Trim the start and end, split the clip, and delete or restore parts
+- Drag the sides of a clip to make it shorter or longer
+- Drag clips to rearrange them, and merge several into one
 - Timeline with video frames, time markers, a right-click menu and multi-select (Ctrl+click)
 - Preview that skips the deleted parts
 - Undo and redo
 - Keybinds you can change in the settings
-- Exports to a new MP4, so the original is never changed
+- Exports to a new MP4, or overwrites the original and keeps the old one in the Recycle Bin
 
 Opens MP4, MKV, MOV, AVI, WebM, M4V and WMV.
 

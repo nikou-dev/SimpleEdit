@@ -1,7 +1,7 @@
 import os
 from pathlib import Path
 
-from PySide6.QtCore import QProcess, Qt, QUrl
+from PySide6.QtCore import QFile, QProcess, Qt, QUrl
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtMultimedia import QAudioOutput, QMediaMetaData, QMediaPlayer
 from PySide6.QtMultimediaWidgets import QVideoWidget
@@ -23,6 +23,7 @@ class Editor(QWidget):
         super().__init__()
         self.path = Path(path)
         self.cuts = None
+        self.last = 0  # the latest position, to notice when playback runs out of a clip
         self.setWindowTitle(f"{self.path.name} - SimpleEdit")
         self.resize(1000, 700)
 
@@ -43,7 +44,7 @@ class Editor(QWidget):
             "Undo": self.undo,
             "Redo": self.redo,
             "Previous clip": self.previous_clip,
-            "Next clip": lambda: self.player.setPosition(self.cuts.next_clip(self.player.position())),
+            "Next clip": lambda: self.go(self.cuts.next_clip(self.player.position())),
             "Back one frame": lambda: self.step(-self.frame_ms()),
             "Forward one frame": lambda: self.step(self.frame_ms()),
             "Back one second": lambda: self.step(-1000),
@@ -53,7 +54,7 @@ class Editor(QWidget):
         self.shortcuts = {}
         for name, action in actions.items():
             self.shortcuts[name] = QShortcut(self)
-            self.shortcuts[name].activated.connect(action)
+            self.shortcuts[name].activated.connect(lambda action=action: self.timeline.busy() or action())
 
         for name in ("Play / Pause", "Trim start", "Trim end", "Split", "Remove / Restore", "Export", "Settings"):
             self.shortcuts[name].setAutoRepeat(False)
@@ -73,16 +74,24 @@ class Editor(QWidget):
         layout.addWidget(self.timeline)
         layout.addWidget(self.result, alignment=Qt.AlignRight)
 
-        self.timeline.seek.connect(self.player.setPosition)
+        self.timeline.seek.connect(self.go)
         self.timeline.split.connect(lambda pos: self.edit(self.cuts.split, pos))
         self.timeline.toggle.connect(lambda targets: self.edit(self.cuts.toggle, *targets))
+        self.timeline.edge_dragged.connect(self.show_edge)
+        self.timeline.edge_moved.connect(lambda *edge: self.edit(self.cuts.move_edge, *edge))
+        self.timeline.moved.connect(lambda *places: self.edit(self.cuts.move, *places))
+        self.timeline.merge.connect(lambda targets: self.edit(self.cuts.merge, *targets))
         self.timeline.selection_changed.connect(lambda: self.moved(self.player.position()))
         self.player.durationChanged.connect(self.loaded)
         self.player.positionChanged.connect(self.moved)
+        self.player.mediaStatusChanged.connect(self.ended)
         self.player.playingChanged.connect(
             lambda playing: self.toolbar.set_icon("Play / Pause", "pause" if playing else "play"))
         self.player.errorOccurred.connect(
             lambda _, message: QMessageBox.critical(self, "SimpleEdit", f"Can't play this video:\n{message}"))
+        self.open_video()
+
+    def open_video(self):
         self.player.setSource(QUrl.fromLocalFile(str(self.path.resolve())))
         self.player.pause()  # shows the first frame
 
@@ -116,21 +125,48 @@ class Editor(QWidget):
     def moved(self, pos):
         if not self.cuts:
             return
-        if self.player.isPlaying() and not self.cuts.at(pos)[2]:
-            following = [start for start, _ in self.cuts.kept() if start > pos]
-            if following:
-                self.player.setPosition(following[0])
-            else:
+        if self.player.isPlaying():
+            following = self.cuts.play_on(self.last, pos)
+            if following is None:
                 self.player.pause()
-                self.player.setPosition(self.cuts.next_clip(pos))  # back from the overshoot to the end
+                self.go(self.end())  # back from the overshoot
+                return
+            if following != pos:
+                self.go(following)
+                return
+        self.last = pos
         self.timeline.pos = pos
         self.timeline.update()
-        self.toolbar.set_icon("Remove / Restore", "delete" if self.cuts.any_kept(self.timeline.targets()) else "restore")
+        self.toolbar.set_icon("Remove / Restore", "delete" if self.cuts.kept_indexes(self.timeline.targets()) else "restore")
         self.buttons["Undo"].setEnabled(bool(self.cuts.undos))
         self.buttons["Redo"].setEnabled(bool(self.cuts.redos))
         length = sum(end - start for start, end in self.cuts.kept())
-        self.time.setText(f"{timecode(pos)} / {timecode(self.cuts.pieces[-1][1])}")
+        self.time.setText(f"{timecode(self.cuts.time(pos))} / {timecode(self.cuts.duration)}")
         self.result.setText(f"Result: {timecode(length)}")
+
+    def go(self, pos):
+        self.last = pos
+        self.player.setPosition(pos)
+        self.moved(pos)
+
+    def ended(self, status):
+        """The video file is over, but after rearranging that may not be the last clip."""
+        if status == QMediaPlayer.EndOfMedia and self.cuts:
+            # When moved() already went on to the next clip, only playing has to resume.
+            at_end = any(start <= self.last < end == self.cuts.duration for start, end in self.cuts.kept())
+            following = self.cuts.play_on(self.last, self.cuts.duration) if at_end else self.last
+            if following is not None:
+                self.go(following)
+                self.player.play()
+
+    def end(self):
+        """The last moment that is kept, or where the player is if nothing is."""
+        kept = self.cuts.kept()
+        return kept[-1][1] - 1 if kept else self.player.position()
+
+    def show_edge(self, pos):
+        self.player.pause()
+        self.go(pos)
 
     def edit(self, change, *args):
         self.cuts.apply(change, *args)
@@ -153,12 +189,12 @@ class Editor(QWidget):
 
     def step(self, ms):
         self.player.pause()
-        self.player.setPosition(max(0, min(self.player.position() + ms, self.cuts.pieces[-1][1] - 1)))
+        self.go(self.cuts.pos(self.cuts.time(self.player.position()) + ms))
 
     def previous_clip(self):
         # While playing, a second press shortly after the first still reaches the clip before.
         margin = 500 if self.player.isPlaying() else 0
-        self.player.setPosition(self.cuts.previous_clip(self.player.position() - margin))
+        self.go(self.cuts.previous_clip(self.player.position(), margin))
 
     def play_pause(self):
         if self.player.isPlaying():
@@ -167,9 +203,40 @@ class Editor(QWidget):
         kept = self.cuts.kept()
         if not kept:
             return
-        if self.player.position() >= kept[-1][1] - 1:
-            self.player.setPosition(kept[0][0])
+        if self.cuts.time(self.player.position()) >= self.cuts.time(self.end()):
+            self.go(kept[0][0])
         self.player.play()
+
+    def ask_overwrite(self):
+        """True to overwrite the original, False for a new clip, None when canceled."""
+        box = QMessageBox(QMessageBox.Question, "Export - SimpleEdit", "How do you want to save your edit?",
+                          QMessageBox.Cancel, self)
+        overwrite = box.addButton("Overwrite original", QMessageBox.DestructiveRole)
+        new = box.addButton("Export as new clip", QMessageBox.AcceptRole)
+        box.setDefaultButton(new)
+        if self.path.suffix.lower() == ".webm":
+            overwrite.setEnabled(False)
+            box.setInformativeText("WebM videos can't be overwritten, only exported as a new MP4.")
+        else:
+            box.setInformativeText(f"Overwriting replaces {self.path.name} and moves the original to the Recycle Bin.")
+        box.exec()
+        return {overwrite: True, new: False}.get(box.clickedButton())
+
+    def replace_original(self, part):
+        """Swap in the finished export and open it. The original has to be closed for that."""
+        self.timeline.thumbnails.stop()
+        self.player.setSource(QUrl())
+        try:
+            if not QFile.moveToTrash(str(self.path)):
+                part.unlink(missing_ok=True)
+                raise OSError(f"{self.path.name} could not be moved to the Recycle Bin, so it was not changed. "
+                              "Another program may be using it.")
+            os.replace(part, self.path)
+            self.cuts = None
+            self.timeline.clear()
+            self.set_enabled(False)
+        finally:
+            self.open_video()
 
     def export(self):
         self.player.pause()
@@ -181,14 +248,19 @@ class Editor(QWidget):
         if not ffmpeg:
             QMessageBox.critical(self, "SimpleEdit", "ffmpeg was not found.")
             return
-        name, _ = QFileDialog.getSaveFileName(
-            self, "Export", str(self.path.with_name(self.path.stem + "_edit.mp4")), "MP4 video (*.mp4)")
-        if not name:
+        overwrite = self.ask_overwrite()
+        if overwrite is None:
             return
-        output = Path(name)
-        if output.exists() and output.samefile(self.path):
-            QMessageBox.warning(self, "SimpleEdit", "Pick another name: this would overwrite the original.")
-            return
+        output = self.path
+        if not overwrite:
+            name, _ = QFileDialog.getSaveFileName(
+                self, "Export", str(self.path.with_name(self.path.stem + "_edit.mp4")), "MP4 video (*.mp4)")
+            if not name:
+                return
+            output = Path(name)
+            if output.exists() and output.samefile(self.path):
+                QMessageBox.warning(self, "SimpleEdit", "Pick another name: this would overwrite the original.")
+                return
 
         # Encode next to the target and swap at the end, so a failed export never destroys a file.
         part = output.with_name(f"{output.stem}.part{output.suffix}")
@@ -215,7 +287,10 @@ class Editor(QWidget):
             process.deleteLater()
             try:
                 if not canceled and code == 0 and status == QProcess.NormalExit:
-                    os.replace(part, output)
+                    if overwrite:
+                        self.replace_original(part)
+                    else:
+                        os.replace(part, output)
                     QMessageBox.information(self, "SimpleEdit", f"Saved {output}")
                     return
                 part.unlink(missing_ok=True)

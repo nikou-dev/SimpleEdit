@@ -9,6 +9,7 @@ from modules.ui.thumbnails import Thumbnails
 MARGIN = 14  # room for the playhead handle and the first label
 RULER = 28
 TRACK = 72
+GRAB = 6  # pixels around the side of a clip where it can be dragged
 LABEL_GAP = 80
 # Seconds between labels, and into how many parts the dots divide that.
 STEPS = ((1, 4), (2, 4), (5, 5), (10, 5), (15, 3), (30, 3), (60, 4), (120, 4), (300, 5),
@@ -31,6 +32,10 @@ class Timeline(QWidget):
     split = Signal(int)
     toggle = Signal(list)
     selection_changed = Signal()
+    edge_dragged = Signal(int)  # the position to show meanwhile
+    edge_moved = Signal(int, bool, int)
+    moved = Signal(int, int)
+    merge = Signal(list)
 
     def __init__(self, path):
         super().__init__()
@@ -38,7 +43,14 @@ class Timeline(QWidget):
         self.setAccessibleName("Timeline")
         self.cuts = None
         self.pos = 0
-        self.selected = set()  # start times of the pieces picked with Ctrl+click
+        self.edge = None  # the side being dragged: clip index, is it the right side
+        self.pressed = None  # index of the clip the mouse went down on
+        self.moving = None  # the clip being dragged to another place
+        self.shown = {}  # where the clips are drawn while they slide
+        self.animation = QTimer(self, interval=16)
+        self.animation.timeout.connect(self.animate)
+        self.setMouseTracking(True)  # for the cursor over the sides
+        self.selected = set()  # start positions of the clips picked with Ctrl+click
         self.thumbnails = Thumbnails(path, round(TRACK * self.devicePixelRatioF()), self)
         self.thumbnails.loaded.connect(self.thumbnail_loaded)
         # Waits until resizing the window is over.
@@ -48,6 +60,14 @@ class Timeline(QWidget):
     def set_cuts(self, cuts):
         self.cuts = cuts
         self.thumbnails.load([0])  # the first one tells how wide they are
+
+    def clear(self):
+        """Forget the video, because the file changed."""
+        self.cuts = None
+        self.selected.clear()
+        self.thumbnails.pictures.clear()
+        self.thumbnails.tried.clear()
+        self.update()
 
     def thumbnail_loaded(self):
         if len(self.thumbnails.pictures) == 1:
@@ -73,10 +93,10 @@ class Timeline(QWidget):
         self.resized.start()
 
     def duration(self):
-        return self.cuts.pieces[-1][1]
+        return self.cuts.duration
 
     def targets(self):
-        """Positions of the selected pieces, or else of the one under the playhead."""
+        """Positions of the selected clips, or else of the one under the playhead."""
         return sorted(self.selected) or [self.pos]
 
     def scale(self):
@@ -86,14 +106,23 @@ class Timeline(QWidget):
     def time_at(self, x):
         return max(0, min(int((x - MARGIN) / self.scale()), self.duration() - 1))
 
+    def pos_at(self, x):
+        """The position in the video that is shown at x."""
+        return self.cuts.pos(self.time_at(x))
+
+    def start_of(self, pos):
+        return self.cuts.at(pos).ranges[0][0]
+
     def paintEvent(self, _):
         if not self.cuts:
             return
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
-        self.paint_ruler(painter)
-        self.paint_pieces(painter)
-        self.paint_playhead(painter)
+        if not self.moving:  # the squares have nothing to do with time
+            self.paint_ruler(painter)
+        self.paint_clips(painter)
+        if not self.moving:
+            self.paint_playhead(painter)
 
     def paint_ruler(self, painter):
         font = painter.font()
@@ -113,34 +142,92 @@ class Timeline(QWidget):
                 painter.setBrush(QColor("#6c6c78"))
                 painter.drawEllipse(QPointF(x, 8), 1.5, 1.5)
 
-    def paint_pieces(self, painter):
-        scale = self.scale()
-        highlighted = [self.cuts.at(pos) for pos in self.targets()]
-        painter.setBrush(Qt.NoBrush)
+    def layout(self):
+        """Every clip with its left edge and width. While a clip is dragged around they are small squares."""
+        if not self.moving:
+            return {clip: (MARGIN + start * self.scale(), (end - start) * self.scale())
+                    for start, end, clip in self.cuts.spans()}
+        clips = [clip for clip in self.cuts.clips if clip != self.moving]
+        clips.insert(self.move_to, self.moving)
+        places = {clip: (self.row + i * self.pitch, self.pitch) for i, clip in enumerate(clips)}
+        places[self.moving] = (self.move_x - self.pitch / 2, self.pitch)
+        return places
+
+    def animate(self):
+        """One step towards the layout, so that clips slide into place."""
+        settled = not self.moving
+        shown = {}
+        for clip, (left, width) in self.layout().items():
+            old_left, old_width = self.shown.get(clip, (left, width))
+            if abs(left - old_left) + abs(width - old_width) > 1:
+                settled = False
+                left = old_left + (left - old_left) * 0.3
+                width = old_width + (width - old_width) * 0.3
+            shown[clip] = left, width
+        self.shown = {} if settled else shown
+        if settled:
+            self.animation.stop()
+        self.update()
+
+    def paint_clips(self, painter):
+        highlighted = [self.moving] if self.moving else [self.cuts.at(pos) for pos in self.targets()]
+        places = self.shown or self.layout()
+        # The dragged clip comes last, on top of the others.
+        for clip in sorted(places, key=lambda clip: clip == self.moving):
+            left, width = places[clip]
+            rect = QRectF(left + 1, RULER, max(width - 2, 1), TRACK)
+            if self.moving:
+                rect.adjust(2, 0, -2, 0)
+            if clip == self.moving:
+                rect.translate(0, -10)
+            self.paint_clip(painter, clip, rect, clip in highlighted)
+
+    def paint_clip(self, painter, clip, rect, highlighted):
+        painter.fillRect(rect, QColor("#3d7eff" if clip.keep else "#3a3a3a"))
         if self.thumbnails.pictures:
-            slots, width = self.slots(), self.picture_width()
-        for piece in self.cuts.pieces:
-            start, end, keep = piece
-            rect = QRectF(MARGIN + start * scale + 1, RULER, max((end - start) * scale - 2, 1), TRACK)
-            painter.fillRect(rect, QColor("#3d7eff" if keep else "#3a3a3a"))
-            if self.thumbnails.pictures:
-                painter.save()
-                painter.setClipRect(rect)
-                for x, time in slots:
-                    if x < rect.right() and x + width > rect.left():
-                        picture = self.thumbnails.nearest(time)
-                        painter.drawPixmap(QRectF(x, RULER, width, TRACK), picture, QRectF(picture.rect()))
-                painter.restore()
-                if not keep:
-                    painter.fillRect(rect, QColor(30, 30, 30, 215))
-            if not keep and rect.width() > 60:
-                painter.setPen(QColor("#cccccc"))
-                painter.drawText(rect, Qt.AlignCenter, "removed")
-            painter.setPen(QPen(QColor("#ffd54a" if piece in highlighted else "#3d7eff" if keep else "#555555"), 2))
-            painter.drawRect(rect.adjusted(1, 1, -1, -1))
+            painter.save()
+            painter.setClipRect(rect)
+            if self.moving:
+                painter.fillRect(rect, QColor("#101014"))
+                self.paint_square(painter, clip, rect)
+            else:
+                self.paint_frames(painter, clip, rect)
+            painter.restore()
+            if not clip.keep:
+                painter.fillRect(rect, QColor(30, 30, 30, 215))
+        painter.setBrush(Qt.NoBrush)
+        if not clip.keep and rect.width() > 60:
+            painter.setPen(QColor("#cccccc"))
+            painter.drawText(rect, Qt.AlignCenter, "removed")
+        painter.setPen(QPen(QColor("#ffd54a" if highlighted else "#3d7eff" if clip.keep else "#555555"), 2))
+        painter.drawRect(rect.adjusted(1, 1, -1, -1))
+        if clip.keep and highlighted and rect.width() > 24 and not self.moving:
+            for x in (rect.left(), rect.right() - 6):  # handles
+                painter.fillRect(QRectF(x, rect.top(), 6, TRACK), QColor("#ffd54a"))
+                painter.fillRect(QRectF(x + 2, rect.top() + TRACK / 2 - 8, 2, 16), QColor("#1e1e1e"))
+
+    def paint_square(self, painter, clip, rect):
+        """The frame from the middle of the clip."""
+        start, end = max(clip.ranges, key=lambda part: part[1] - part[0])
+        picture, width = self.thumbnails.nearest((start + end) / 2), self.picture_width()
+        painter.drawPixmap(QRectF(rect.center().x() - width / 2, rect.top(), width, TRACK), picture,
+                           QRectF(picture.rect()))
+
+    def paint_frames(self, painter, clip, rect):
+        """The frames along the clip. They keep their place in the video, so moving a clip loads nothing new."""
+        scale, width, left = self.scale(), self.picture_width(), rect.left() - 1
+        for start, end in clip.ranges:
+            part = QRectF(left, rect.top(), (end - start) * scale, TRACK)
+            painter.setClipRect(rect & part)
+            for x, time in self.slots():
+                x += left - MARGIN - start * scale
+                if x < part.right() and x + width > part.left():
+                    picture = self.thumbnails.nearest(time)
+                    painter.drawPixmap(QRectF(x, rect.top(), width, TRACK), picture, QRectF(picture.rect()))
+            left = part.right()
 
     def paint_playhead(self, painter):
-        x = MARGIN + self.pos * self.scale()
+        x = MARGIN + self.cuts.time(self.pos) * self.scale()
         painter.setPen(Qt.NoPen)
         # A dark edge keeps the line visible on bright pictures.
         painter.fillRect(QRectF(x - 2, RULER, 4, self.height() - RULER), QColor(0, 0, 0, 160))
@@ -149,36 +236,129 @@ class Timeline(QWidget):
                              QPointF(x, RULER), QPointF(x - 6, RULER - 5)])
         painter.drawRect(QRectF(x - 1, RULER - 3, 2, self.height() - RULER + 3))
 
+    def edge_at(self, x):
+        """The side of a kept clip close to x, as (clip index, is it the right side)."""
+        clips, scale, found = self.cuts.clips, self.scale(), []
+        for i, (start, end, clip) in enumerate(self.cuts.spans()):
+            for right, time, beside in ((False, start, i - 1), (True, end, i + 1)):
+                inside = (x - MARGIN - time * scale) * (-1 if right else 1)
+                # Between two kept clips, each one is grabbed from its own half.
+                outside = 0 if 0 <= beside < len(clips) and clips[beside].keep else GRAB
+                if clip.keep and -outside <= inside <= min(GRAB, (end - start) * scale / 3):
+                    found.append((abs(inside), i, right))
+        return min(found)[1:] if found else None
+
+    def drag_edge(self, x):
+        self.edge_by = round((x - self.press_x) / self.scale())
+        self.cuts.clips = self.edge_before[:]
+        side = self.cuts.move_edge(*self.edge, self.edge_by)
+        self.edge_dragged.emit(side - 1 if self.edge[1] else side)
+
+    def drop_edge(self, x):
+        edge, self.edge = self.edge, None
+        self.cuts.clips = self.edge_before
+        if self.edge_by:
+            self.edge_moved.emit(*edge, self.edge_by)
+        else:
+            self.seek.emit(self.pos_at(x))
+            self.selection_changed.emit()
+
+    def start_moving(self):
+        self.shown = self.layout()
+        self.moving = self.cuts.clips[self.pressed]
+        count, room = len(self.cuts.clips), self.width() - 2 * MARGIN
+        self.pitch = min(TRACK + 6, room / count)
+        # The squares gather around the mouse, as far as they fit.
+        self.row = max(MARGIN, min(self.press_x - (self.pressed + 0.5) * self.pitch,
+                                   MARGIN + room - count * self.pitch))
+        self.move_to = self.pressed
+        self.setCursor(Qt.ClosedHandCursor)
+        self.animation.start()
+
+    def drag_clip(self, x):
+        self.move_x = x
+        if not self.moving:
+            self.start_moving()
+        if self.move_to != self.pressed or abs(x - self.press_x) > self.pitch / 2:
+            self.move_to = max(0, min(int((x - self.row) // self.pitch), len(self.cuts.clips) - 1))
+
+    def drop_clip(self):
+        self.moving = None
+        self.setCursor(Qt.ArrowCursor)
+        self.moved.emit(self.pressed, self.move_to)
+
     def mousePressEvent(self, event):
-        if not self.cuts or event.button() != Qt.LeftButton:
+        if not self.cuts or self.busy() or event.button() != Qt.LeftButton:
             return
-        if event.modifiers() & Qt.ControlModifier:
-            # The piece under the playhead already looks selected, so it is part of the selection.
-            self.selected = self.selected or {self.cuts.at(self.pos)[0]}
-            clicked = self.cuts.at(self.time_at(event.position().x()))[0]
+        x = self.press_x = event.position().x()
+        control = event.modifiers() & Qt.ControlModifier
+        on_ruler = event.position().y() < RULER
+        self.pressed = None
+        if not control and not on_ruler and (edge := self.edge_at(x)):
+            self.edge, self.edge_by, self.edge_before = edge, 0, self.cuts.clips
+            self.selected.clear()
+            return
+        if control:
+            # The clip under the playhead already looks selected, so it is part of the selection.
+            self.selected = self.selected or {self.start_of(self.pos)}
+            clicked = self.start_of(self.pos_at(x))
             if clicked in self.selected and len(self.selected) > 1:
                 self.selected.remove(clicked)
             else:
                 self.selected.add(clicked)
         else:
             self.selected.clear()
-            self.seek.emit(self.time_at(event.position().x()))
+            self.seek.emit(self.pos_at(x))
+            if not on_ruler and len(self.cuts.clips) > 1:
+                self.pressed = self.cuts.index(self.pos_at(x))
         self.selection_changed.emit()
 
     def mouseMoveEvent(self, event):
-        if self.cuts and event.buttons() & Qt.LeftButton and not event.modifiers() & Qt.ControlModifier:
-            self.seek.emit(self.time_at(event.position().x()))
-
-    def contextMenuEvent(self, event):
         if not self.cuts:
             return
-        clicked = self.time_at(event.pos().x())
-        # On a selected piece the menu is for the whole selection.
-        targets = self.targets() if self.cuts.at(clicked)[0] in self.selected else [clicked]
+        x = event.position().x()
+        held = event.buttons() & Qt.LeftButton
+        if not held and self.busy():
+            self.drop(x)  # the release got lost
+        elif self.edge:
+            # A few pixels of movement still count as a click.
+            if self.edge_by or abs(x - self.press_x) >= 3:
+                self.drag_edge(x)
+        elif not event.buttons():
+            on_edge = event.position().y() >= RULER and self.edge_at(x)
+            self.setCursor(Qt.SizeHorCursor if on_edge else Qt.ArrowCursor)
+        elif held and self.pressed is not None:
+            if self.moving or abs(x - self.press_x) >= 8:
+                self.drag_clip(x)
+        elif held and not event.modifiers() & Qt.ControlModifier:
+            self.seek.emit(self.pos_at(x))
+
+    def mouseReleaseEvent(self, event):
+        if self.busy() and event.button() == Qt.LeftButton:
+            self.drop(event.position().x())
+
+    def busy(self):
+        """Is something being dragged that changes the clips?"""
+        return bool(self.edge or self.moving)
+
+    def drop(self, x):
+        if self.edge:
+            self.drop_edge(x)
+        else:
+            self.drop_clip()
+
+    def contextMenuEvent(self, event):
+        if not self.cuts or self.busy():
+            return
+        clicked = self.pos_at(event.pos().x())
+        # On a selected clip the menu is for the whole selection.
+        targets = self.targets() if self.start_of(clicked) in self.selected else [clicked]
+        kept = self.cuts.kept_indexes(targets)
         menu = QMenu(self)
         menu.addAction("Split", lambda: self.split.emit(self.pos))
         menu.addAction("Split here", lambda: self.split.emit(clicked))
+        menu.addAction("Merge", lambda: self.merge.emit(targets)).setEnabled(len(kept) > 1)
         menu.addSeparator()
-        menu.addAction("Delete" if self.cuts.any_kept(targets) else "Restore", lambda: self.toggle.emit(targets))
+        menu.addAction("Delete" if kept else "Restore", lambda: self.toggle.emit(targets))
         menu.exec(event.globalPos())
         menu.deleteLater()
