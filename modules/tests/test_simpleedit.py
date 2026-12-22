@@ -1,10 +1,12 @@
 """Run: python -m modules.tests.test_simpleedit (needs ffmpeg and ffprobe)"""
+import json
 import subprocess
 import tempfile
 from pathlib import Path
 
 from modules.core.cuts import Cuts
 from modules.core.ffmpeg import audio_args, ffmpeg_args, thumbnail_args
+from modules.core.update import DOWNLOADS, newer_release, numbers
 from modules.ui import settings
 from modules.ui.timeline import label, ruler_step
 from modules.ui.waveform import level
@@ -163,13 +165,26 @@ assert ruler_step(0.0001)[0] == 21600
 assert [level(samples) for samples in ([0, 0], [5, -32768], [8192, -100])] == [0, 255, 128]
 assert [label(s) for s in (0, 7, 65, 3605)] == ["0:00", "0:07", "1:05", "1:00:05"]
 
+assert numbers("v1.10.0") > numbers("1.9.2") and numbers("beta") == ()
+
+
+def release(tag="v99.0", name="SimpleEdit-Setup.exe", address=DOWNLOADS + "x.exe", digest="sha256:ab"):
+    asset = {"name": name, "browser_download_url": address, "digest": digest}
+    return json.dumps({"tag_name": tag, "assets": [asset]})
+
+
+assert newer_release(release()) == ("99.0", DOWNLOADS + "x.exe", "ab")
+for nothing in (release("v1.0.0"), release("nightly"), release(name="other.exe"), release(digest=None),
+                release(address="https://example.com/x.exe"), "", "[]", "{}", '{"message": "rate limit"}'):
+    assert newer_release(nothing) is None, nothing
+
 with tempfile.TemporaryDirectory() as folder:
     settings.SETTINGS = Path(folder, "SimpleEdit", "settings.json")
     assert settings.load_keys() == settings.DEFAULT_KEYS
     shown = [name for column in settings.COLUMNS for names in column.values() for name in names]
     # Every setting has a place in the window.
     assert sorted(shown) == sorted(
-        ["Theme", "Ambient mode", "Keep original dates and details", *settings.DEFAULT_KEYS])
+        ["Theme", "Ambient mode", "Keep original dates and details", "Check for updates", *settings.DEFAULT_KEYS])
     assert settings.load_options() == settings.DEFAULT_OPTIONS
     settings.save(keybinds={**settings.DEFAULT_KEYS, "Split": "X", "Undo": ""}, theme="Light")
     settings.save(volume=30, muted=True)  # keeps the rest

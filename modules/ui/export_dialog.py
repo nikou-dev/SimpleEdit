@@ -8,12 +8,12 @@ FORBIDDEN = r'[\\/:*?"<>|\x00-\x1f]'  # in Windows file names
 
 
 class ExportDialog(QDialog):
-    """Asks for the name, and whether to make a new clip or overwrite the original. When another video
-    is about to be opened, it is also the question about unsaved changes."""
+    """Asks for the name, and whether to make a new clip or overwrite the original. When the
+    video is about to be closed, it is also the question about unsaved changes."""
 
-    def __init__(self, path, parent, opening=None, can_save=True):
+    def __init__(self, path, parent, before="", can_save=True):
         super().__init__(parent)
-        self.setWindowTitle("Unsaved changes - SimpleEdit" if opening else "Export - SimpleEdit")
+        self.setWindowTitle("Unsaved changes - SimpleEdit" if before else "Export - SimpleEdit")
         self.path = path
         self.overwrite = False
         self.discard = False
@@ -39,7 +39,7 @@ class ExportDialog(QDialog):
 
         buttons = QHBoxLayout()
         buttons.setSpacing(8)
-        if opening:
+        if before:
             leave = QPushButton("Continue without saving")
             leave.clicked.connect(self.leave)
             buttons.addWidget(leave)
@@ -50,8 +50,8 @@ class ExportDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 18, 20, 18)
         layout.setSpacing(8)
-        if opening:
-            question = QLabel(f"You have unsaved changes to {path.name}. Save them before opening {opening.name}?")
+        if before:
+            question = QLabel(f"You have unsaved changes to {path.name}. Save them before {before}?")
             question.setWordWrap(True)
             question.setStyleSheet("font-size: 14px; font-weight: 600;")
             layout.addWidget(question)

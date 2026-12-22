@@ -19,6 +19,13 @@ QToolButton#export:disabled { color: {dim}; }
 """
 
 
+UPDATE_STYLE = """
+QLabel { color: {faint text}; }
+QToolButton { background: {button}; color: {icon}; border: none; border-radius: 4px; padding: 2px 8px; }
+QToolButton:hover { background: {hover}; }
+"""
+
+
 class Toolbar(QWidget):
     def __init__(self, actions):
         super().__init__()

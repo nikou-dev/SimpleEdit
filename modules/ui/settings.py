@@ -29,8 +29,10 @@ DEFAULT_KEYS = {
     "Forward one second": "Shift+Right",
     "Settings": "Ctrl+,",
 }
-DEFAULT_OPTIONS = {"theme": "System", "ambient": True, "keep_dates": False, "volume": 100, "muted": False,
-                   "window": ""}  # its size and place
+DEFAULT_OPTIONS = {"theme": "System", "ambient": True, "keep_dates": False, "check_updates": True,
+                   "volume": 100, "muted": False,
+                   "window": "",  # its size and place
+                   "postponed": ""}  # the update that was answered with Later
 COLUMNS = (
     {
         "Appearance": ["Theme", "Ambient mode"],
@@ -39,7 +41,7 @@ COLUMNS = (
     },
     {
         "Editing": ["Split", "Trim start", "Trim end", "Remove / Restore", "Show / Hide removed", "Undo", "Redo"],
-        "General": ["Export", "Settings", "Keep original dates and details"],
+        "General": ["Export", "Settings", "Keep original dates and details", "Check for updates"],
     },
 )
 STYLE = """
@@ -118,12 +120,15 @@ class SettingsDialog(QDialog):
         self.keep_dates = QCheckBox()
         self.keep_dates.setToolTip("Exported videos get the created and modified dates of the original,\n"
                                    "and the details saved inside it, like the title and recording date")
-        for check in (self.ambient, self.keep_dates):
+        self.check_updates = QCheckBox()
+        self.check_updates.setToolTip("Looks for a new version on GitHub when SimpleEdit starts")
+        for check in (self.ambient, self.keep_dates, self.check_updates):
             check.setFocusPolicy(Qt.NoFocus)
         self.show_options(options)
         self.edits = {name: KeyEdit(key) for name, key in keys.items()}
         self.controls = {"Theme": self.theme, "Ambient mode": self.ambient,
-                         "Keep original dates and details": self.keep_dates, **self.edits}
+                         "Keep original dates and details": self.keep_dates,
+                         "Check for updates": self.check_updates, **self.edits}
 
         columns = QHBoxLayout()
         columns.setSpacing(28)
@@ -187,12 +192,13 @@ class SettingsDialog(QDialog):
 
     def options(self):
         return {"theme": self.theme.currentText(), "ambient": self.ambient.isChecked(),
-                "keep_dates": self.keep_dates.isChecked()}
+                "keep_dates": self.keep_dates.isChecked(), "check_updates": self.check_updates.isChecked()}
 
     def show_options(self, options):
         self.theme.setCurrentText(options["theme"])
         self.ambient.setChecked(options["ambient"])
         self.keep_dates.setChecked(options["keep_dates"])
+        self.check_updates.setChecked(options["check_updates"])
 
     def restore_defaults(self):
         self.show_options(DEFAULT_OPTIONS)

@@ -18,6 +18,7 @@ A simple, fast video trimmer for Windows. Right-click a video, choose **Edit in 
 - Keybinds you can change in the settings
 - Exports to a new MP4, or overwrites the original and keeps the old one in the Recycle Bin
 - Can keep the dates and details of the original video, if you turn that on in the settings
+- Tells you when there is a new version, and downloads it for you (can be turned off in the settings)
 - One window: opening another clip replaces the current one, and asks first if you have unsaved changes
 
 Opens MP4, MKV, MOV, AVI, WebM, M4V and WMV.
@@ -97,7 +98,7 @@ This takes a few minutes and creates:
 - `dist\SimpleEdit-Setup.exe`, the installer
 - `dist\SimpleEdit\`, the program without an installer
 
-For a new version, change `VERSION` in `modules/installer/build.py` first.
+For a new version, change `VERSION` in `modules/core/version.py` first. Installed copies find the update when the GitHub release has a tag like `v1.4.0` and the file `SimpleEdit-Setup.exe`.
 
 ### Rebuild the menu component
 

@@ -5,9 +5,11 @@ import subprocess
 import sys
 from pathlib import Path
 
-VERSION = "1.3.0"
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
+sys.path.insert(0, str(ROOT))
+from modules.core.version import VERSION  # noqa: E402
+
 DIST = ROOT / "dist"
 APP = DIST / "SimpleEdit"
 ICON = ROOT / "modules" / "assets" / "icon.ico"

@@ -1,19 +1,22 @@
 import os
+import sys
 from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QFile, QFileDevice, QFileInfo, QIODevice, QProcess, Qt, QTimer, QUrl
 from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtMultimedia import QAudioOutput, QMediaMetaData, QMediaPlayer
-from PySide6.QtWidgets import (QApplication, QFileDialog, QHBoxLayout, QLabel, QMessageBox, QProgressDialog,
-                               QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QFileDialog, QGridLayout, QHBoxLayout, QLabel, QMessageBox,
+                               QProgressDialog, QToolButton, QVBoxLayout, QWidget)
 
 from modules.core.cuts import Cuts
 from modules.core.ffmpeg import ffmpeg_args, find_ffmpeg
+from modules.core.update import Updater
+from modules.core.version import VERSION
 from modules.ui.export_dialog import ExportDialog
 from modules.ui.settings import SettingsDialog, load_keys, load_options, save
-from modules.ui.theme import color, set_theme, tint_title_bar
+from modules.ui.theme import color, set_theme, styled, tint_title_bar
 from modules.ui.timeline import Timeline
-from modules.ui.toolbar import Toolbar
+from modules.ui.toolbar import UPDATE_STYLE, Toolbar
 from modules.ui.video import Video
 from modules.ui.volume import Volume
 
@@ -88,6 +91,17 @@ class Editor(QWidget):
         self.volume = Volume(self.options["volume"], self.options["muted"])
         self.volume.changed.connect(self.apply_volume)
         self.apply_volume()
+        self.about = QWidget()
+        self.update_button = QToolButton()
+        self.update_button.setFocusPolicy(Qt.NoFocus)
+        self.update_button.clicked.connect(self.start_update)
+        self.update_button.hide()
+        about = QHBoxLayout(self.about)
+        about.setContentsMargins(0, 0, 0, 0)
+        about.addWidget(QLabel(f"SimpleEdit {VERSION}"))
+        about.addWidget(self.update_button)
+        self.updater = Updater(self)
+        self.updater.available.connect(self.update_available)
         self.keys = load_keys()
         self.apply_keys()
         self.apply_theme()
@@ -97,10 +111,13 @@ class Editor(QWidget):
         layout.addWidget(self.video, 1)
         layout.addWidget(self.toolbar)
         layout.addWidget(self.timeline)
-        bottom = QHBoxLayout()
-        bottom.addWidget(self.volume)
-        bottom.addStretch()
-        bottom.addWidget(self.result)
+        # Equal sides keep the version in the middle.
+        bottom = QGridLayout()
+        bottom.addWidget(self.volume, 0, 0, Qt.AlignLeft)
+        bottom.addWidget(self.about, 0, 1)
+        bottom.addWidget(self.result, 0, 2, Qt.AlignRight)
+        bottom.setColumnStretch(0, 1)
+        bottom.setColumnStretch(2, 1)
         layout.addLayout(bottom)
 
         self.timeline.seek.connect(self.go)
@@ -154,10 +171,91 @@ class Editor(QWidget):
             return
         self.next_path = None
         if path != self.path.resolve():
-            if self.cuts and self.cuts.clips != self.saved:
-                self.export(path)
-            else:
-                self.open_file(path)
+            self.leave_video(f"opening {path.name}", lambda: self.open_file(path))
+
+    def leave_video(self, before, go_on):
+        """Go on with something that closes the video, after asking about unsaved changes."""
+        if self.cuts and self.cuts.clips != self.saved:
+            self.export(before, go_on)
+        else:
+            go_on()
+
+    def check_updates(self):
+        # Without the installer there is nothing to update: then this runs from source.
+        if self.options["check_updates"] and getattr(sys, "frozen", False):
+            self.updater.check()
+
+    def update_available(self, version):
+        if QApplication.activeModalWidget() or QApplication.activePopupWidget() or self.timeline.busy():
+            QTimer.singleShot(300, lambda: self.update_available(version))
+            return
+        self.update_button.setText(f"Update to {version}")
+        self.update_button.show()
+        if self.options["postponed"] == version:
+            return  # already asked, the button is enough
+        box = QMessageBox(QMessageBox.Information, "SimpleEdit",
+                          f"SimpleEdit {version} is available. You have {VERSION}.", parent=self)
+        update = box.addButton("Update", QMessageBox.AcceptRole)
+        box.addButton("Later", QMessageBox.RejectRole)
+        box.setDefaultButton(update)
+        box.exec()
+        if box.clickedButton() == update:
+            self.start_update()
+            return
+        self.options["postponed"] = version
+        try:
+            save(postponed=version)
+        except OSError:
+            pass  # then it asks again next time
+
+    def start_update(self):
+        self.player.pause()
+        self.leave_video("updating SimpleEdit", self.download_update)
+
+    def download_update(self):
+        progress = QProgressDialog("Downloading the update...", "Cancel", 0, 100, self)
+        progress.setWindowTitle("Updating - SimpleEdit")
+        progress.setWindowModality(Qt.WindowModal)
+        progress.setMinimumDuration(0)
+        progress.setAutoClose(False)
+        progress.setAutoReset(False)
+        progress.setValue(0)
+        updater = self.updater
+
+        def show_progress(done, total):
+            if total > 0:
+                progress.setValue(done * 100 // total)
+                progress.setLabelText(f"Downloading the update... {done / 1e6:.0f} of {total / 1e6:.0f} MB")
+
+        def end():
+            updater.progress.disconnect(show_progress)
+            updater.downloaded.disconnect(downloaded)
+            updater.failed.disconnect(failed)
+            progress.hide()  # close() would count as canceling
+            progress.deleteLater()
+
+        def downloaded():
+            end()
+            try:
+                updater.start_setup()
+            except OSError as problem:
+                QMessageBox.critical(self, "SimpleEdit", f"Couldn't start the installer:\n{problem}")
+                return
+            self.close()  # the installer can't replace a program that is running
+
+        def failed(problem):
+            end()
+            QMessageBox.critical(self, "SimpleEdit", f"Couldn't download the update:\n{problem}")
+
+        def canceled():
+            end()
+            updater.cancel()
+
+        updater.progress.connect(show_progress)
+        updater.downloaded.connect(downloaded)
+        updater.failed.connect(failed)
+        progress.canceled.connect(canceled)
+        updater.download()
 
     def open_file(self, path):
         self.close_video()
@@ -191,11 +289,14 @@ class Editor(QWidget):
 
     def open_settings(self):
         dialog = SettingsDialog(self.keys, self.options, self)
+        checked = self.options["check_updates"]
         if dialog.exec():
             self.keys = dialog.keys()
             self.apply_keys()
             self.options.update(dialog.options())
             set_theme(self.options["theme"])
+            if self.options["check_updates"] and not checked:
+                self.check_updates()
             if self.video.ambient != self.options["ambient"]:
                 self.video.set_ambient(self.options["ambient"])
 
@@ -208,6 +309,7 @@ class Editor(QWidget):
         """Also runs when Windows switches between light and dark."""
         self.toolbar.apply_theme()
         self.volume.apply_theme()
+        self.about.setStyleSheet(styled(UPDATE_STYLE))
         tint_title_bar(self)
         self.result.setStyleSheet(f"color: {color('faint text').name()};")
         self.timeline.update()
@@ -383,29 +485,29 @@ class Editor(QWidget):
         finally:
             self.open_video()
 
-    def export(self, opening=None):
-        """With another video to open, this asks about the unsaved changes and then goes on to that video.
+    def export(self, before="", go_on=None):
+        """With go_on, this asks about the unsaved changes before something, and then calls it.
         When saving fails or gets canceled, the question comes back."""
         self.player.pause()
         ranges = self.cuts.kept()
         clips = self.cuts.clips[:]
         ffmpeg = find_ffmpeg()
-        if not opening and not ranges:
+        if not go_on and not ranges:
             QMessageBox.warning(self, "SimpleEdit", "Everything is removed, so there is nothing to export.")
             return
-        if not opening and not ffmpeg:
+        if not go_on and not ffmpeg:
             QMessageBox.critical(self, "SimpleEdit", "ffmpeg was not found.")
             return
-        dialog = ExportDialog(self.path, self, opening, can_save=bool(ranges and ffmpeg))
+        dialog = ExportDialog(self.path, self, before, can_save=bool(ranges and ffmpeg))
         if not dialog.exec():
             return
         if dialog.discard:
-            self.open_file(opening)
+            go_on()
             return
 
         def not_saved():
-            if opening:
-                self.export(opening)
+            if go_on:
+                self.export(before, go_on)
 
         overwrite, output = dialog.overwrite, dialog.target()
         if not overwrite:
@@ -454,8 +556,8 @@ class Editor(QWidget):
                         self.saved = clips
                     if dates:
                         copy_dates(dates, output)
-                    if opening:
-                        self.open_file(opening)
+                    if go_on:
+                        go_on()
                     else:
                         QMessageBox.information(self, "SimpleEdit", f"Saved {output}")
                     return

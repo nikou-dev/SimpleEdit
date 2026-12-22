@@ -51,6 +51,7 @@ def main():
     editor = Editor(path)
     instance.received.connect(editor.open_other)
     editor.show()
+    editor.check_updates()
     app.exec()
 
 
