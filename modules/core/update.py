@@ -15,6 +15,7 @@ from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequ
 from modules.core.version import VERSION
 
 LATEST = "https://api.github.com/repos/nikou-dev/SimpleEdit/releases/latest"
+THIS = f"https://api.github.com/repos/nikou-dev/SimpleEdit/releases/tags/v{VERSION}"
 DOWNLOADS = "https://github.com/nikou-dev/SimpleEdit/releases/download/"
 SETUP = "SimpleEdit-Setup.exe"
 FOLDER = "SimpleEdit-update-"  # start of the name of the temporary folder
@@ -42,8 +43,17 @@ def newer_release(data):
     return None
 
 
+def release_notes(data):
+    """The text of the release in GitHub's answer without how to install it, or None if there is no release."""
+    try:
+        return re.split(r"^#+ *Install", json.loads(data)["body"] or "", flags=re.MULTILINE)[0].strip()
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
 class Updater(QObject):
     available = Signal(str)  # the new version
+    notes = Signal(str)  # of the version that is running
     progress = Signal("qlonglong", "qlonglong")  # bytes so far and in total
     downloaded = Signal()
     failed = Signal(str)  # only for downloads: a check that fails stays silent
@@ -61,19 +71,35 @@ class Updater(QObject):
         request.setTransferTimeout(patience)
         return self.network.get(request)
 
-    def check(self):
-        for old in Path(tempfile.gettempdir()).glob(FOLDER + "*"):
-            shutil.rmtree(old, ignore_errors=True)
-        reply = self.get(LATEST, 10_000)
+    def ask(self, address, answered):
+        """Nothing happens when this fails."""
+        reply = self.get(address, 10_000)
 
         def finished():
             reply.deleteLater()
             if reply.error() == QNetworkReply.NoError:
-                self.release = newer_release(bytes(reply.readAll()))
-                if self.release:
-                    self.available.emit(self.release[0])
+                answered(bytes(reply.readAll()))
 
         reply.finished.connect(finished)
+
+    def check(self):
+        for old in Path(tempfile.gettempdir()).glob(FOLDER + "*"):
+            shutil.rmtree(old, ignore_errors=True)
+
+        def answered(data):
+            self.release = newer_release(data)
+            if self.release:
+                self.available.emit(self.release[0])
+
+        self.ask(LATEST, answered)
+
+    def load_notes(self):
+        def answered(data):
+            notes = release_notes(data)
+            if notes is not None:
+                self.notes.emit(notes)
+
+        self.ask(THIS, answered)
 
     def download(self):
         _, address, digest = self.release

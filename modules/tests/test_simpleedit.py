@@ -6,7 +6,7 @@ from pathlib import Path
 
 from modules.core.cuts import Cuts
 from modules.core.ffmpeg import audio_args, ffmpeg_args, thumbnail_args
-from modules.core.update import DOWNLOADS, newer_release, numbers
+from modules.core.update import DOWNLOADS, newer_release, numbers, release_notes
 from modules.ui import settings
 from modules.ui.timeline import label, ruler_step
 from modules.ui.waveform import level
@@ -177,6 +177,12 @@ assert newer_release(release()) == ("99.0", DOWNLOADS + "x.exe", "ab")
 for nothing in (release("v1.0.0"), release("nightly"), release(name="other.exe"), release(digest=None),
                 release(address="https://example.com/x.exe"), "", "[]", "{}", '{"message": "rate limit"}'):
     assert newer_release(nothing) is None, nothing
+
+body = "## New\r\n- Installs\r\n\r\n## Install or update\r\nRun it"
+assert release_notes(json.dumps({"body": body})) == "## New\r\n- Installs"
+assert release_notes('{"body": null}') == ""
+for nothing in ("", "[]", '{"message": "Not Found"}'):
+    assert release_notes(nothing) is None, nothing
 
 with tempfile.TemporaryDirectory() as folder:
     settings.SETTINGS = Path(folder, "SimpleEdit", "settings.json")

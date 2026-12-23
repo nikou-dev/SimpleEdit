@@ -33,7 +33,8 @@ DEFAULT_KEYS = {
 DEFAULT_OPTIONS = {"theme": "System", "ambient": True, "keep_dates": False, "check_updates": True,
                    "volume": 100, "muted": False,
                    "window": "",  # its size and place
-                   "postponed": ""}  # the update that was answered with Later
+                   "postponed": "",  # the update that was answered with Later
+                   "version": ""}  # the last one that showed its release notes
 COLUMNS = (
     {
         "Appearance": ["Theme", "Ambient mode"],

@@ -101,7 +101,7 @@ This takes a few minutes and creates:
 - `dist\SimpleEdit-Setup.exe`, the installer
 - `dist\SimpleEdit\`, the program without an installer
 
-For a new version, change `VERSION` in `modules/core/version.py` first. Installed copies find the update when the GitHub release has a tag like `v1.4.0` and the file `SimpleEdit-Setup.exe`.
+For a new version, change `VERSION` in `modules/core/version.py` first. Installed copies find the update when the GitHub release has a tag like `v1.4.0` and the file `SimpleEdit-Setup.exe`. After updating, SimpleEdit shows the text of that release once, up to the heading that starts with "Install".
 
 ### Rebuild the menu component
 

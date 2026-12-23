@@ -15,7 +15,8 @@ from modules.core.version import VERSION
 from modules.ui.export_dialog import ExportDialog
 from modules.ui.export_progress import ExportProgress
 from modules.ui.full_screen import FullScreenBar
-from modules.ui.settings import SettingsDialog, load_keys, load_options, save
+from modules.ui.notes_dialog import NotesDialog
+from modules.ui.settings import SettingsDialog, load_keys, load_options, read, save
 from modules.ui.theme import set_theme, styled, tint_title_bar
 from modules.ui.thumbnails import Thumbnails
 from modules.ui.timeline import Timeline
@@ -116,6 +117,7 @@ class Editor(QWidget):
         about.addWidget(self.update_button)
         self.updater = Updater(self)
         self.updater.available.connect(self.update_available)
+        self.updater.notes.connect(self.show_notes)
         self.keys = load_keys()
         self.apply_keys()
         self.apply_theme()
@@ -200,9 +202,37 @@ class Editor(QWidget):
         if self.options["check_updates"] and getattr(sys, "frozen", False):
             self.updater.check()
 
+    def check_updated(self):
+        """The first start of a new version shows its release notes, or a later one if they can't be loaded."""
+        if self.options["version"] == VERSION or not getattr(sys, "frozen", False):
+            return
+        if read():
+            self.updater.load_notes()
+        else:  # the very first start, so nothing was updated
+            self.remember(version=VERSION)
+
+    def show_notes(self, notes):
+        if self.occupied():
+            QTimer.singleShot(300, lambda: self.show_notes(notes))
+            return
+        self.remember(version=VERSION)
+        if notes:
+            NotesDialog(VERSION, notes, self).exec()
+
+    def remember(self, **options):
+        self.options.update(options)
+        try:
+            save(**options)
+        except OSError:
+            pass  # then it comes up again next time
+
+    def occupied(self):
+        """Whether a message would get in the way now."""
+        return bool(self.full_screen or self.timeline.busy()
+                    or QApplication.activeModalWidget() or QApplication.activePopupWidget())
+
     def update_available(self, version):
-        if (self.full_screen or self.timeline.busy()
-                or QApplication.activeModalWidget() or QApplication.activePopupWidget()):
+        if self.occupied():
             QTimer.singleShot(300, lambda: self.update_available(version))
             return
         self.update_button.setText(f"Update to {version}")
@@ -218,11 +248,7 @@ class Editor(QWidget):
         if box.clickedButton() == update:
             self.start_update()
             return
-        self.options["postponed"] = version
-        try:
-            save(postponed=version)
-        except OSError:
-            pass  # then it asks again next time
+        self.remember(postponed=version)
 
     def start_update(self):
         self.player.pause()
