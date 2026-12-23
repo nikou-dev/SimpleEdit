@@ -4,6 +4,8 @@
 
 A simple, fast video trimmer for Windows. Right-click a video, choose **Edit in SimpleEdit**, cut out what you don't want and export. No projects and no importing.
 
+![Splitting, removing, rearranging, trimming and exporting a clip in SimpleEdit](.github/demo.gif)
+
 ## Features
 
 - Trim the start and end, split the clip, and delete or restore parts
