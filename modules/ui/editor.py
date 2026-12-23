@@ -2,24 +2,30 @@ import os
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QFile, QFileDevice, QFileInfo, QIODevice, QProcess, Qt, QTimer, QUrl
+from PySide6.QtCore import QByteArray, QFile, QFileDevice, QFileInfo, QIODevice, QProcess, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtMultimedia import QAudioOutput, QMediaMetaData, QMediaPlayer
 from PySide6.QtWidgets import (QApplication, QFileDialog, QGridLayout, QHBoxLayout, QLabel, QMessageBox,
                                QProgressDialog, QToolButton, QVBoxLayout, QWidget)
 
-from modules.core.cuts import Cuts
+from modules.core.cuts import Cuts, cut
 from modules.core.ffmpeg import ffmpeg_args, find_ffmpeg
 from modules.core.update import Updater
 from modules.core.version import VERSION
 from modules.ui.export_dialog import ExportDialog
+from modules.ui.export_progress import ExportProgress
+from modules.ui.full_screen import FullScreenBar
 from modules.ui.settings import SettingsDialog, load_keys, load_options, save
-from modules.ui.theme import color, set_theme, styled, tint_title_bar
+from modules.ui.theme import set_theme, styled, tint_title_bar
+from modules.ui.thumbnails import Thumbnails
 from modules.ui.timeline import Timeline
-from modules.ui.toolbar import UPDATE_STYLE, Toolbar
+from modules.ui.toolbar import UPDATE_STYLE, ExportButton, Toolbar
 from modules.ui.video import Video
 from modules.ui.volume import Volume
 
+# What still works in full screen, where the timeline is not visible.
+PLAYBACK = ("Play / Pause", "Previous clip", "Next clip", "Back one frame", "Forward one frame",
+            "Back one second", "Forward one second", "Full screen")
 OUT_OF_SYNC = 80  # ms that audio tracks may be apart
 
 
@@ -73,21 +79,29 @@ class Editor(QWidget):
             "Forward one frame": lambda: self.step(self.frame_ms()),
             "Back one second": lambda: self.step(-1000),
             "Forward one second": lambda: self.step(1000),
+            "Full screen": lambda: self.set_full_screen(not self.full_screen),
             "Settings": self.open_settings,
         }
+        self.full_screen = False
         self.shortcuts = {}
         for name, action in actions.items():
             self.shortcuts[name] = QShortcut(self)
             self.shortcuts[name].activated.connect(lambda action=action: self.timeline.busy() or action())
 
         for name in ("Play / Pause", "Trim start", "Trim end", "Split", "Remove / Restore",
-                     "Show / Hide removed", "Export", "Settings"):
+                     "Show / Hide removed", "Export", "Full screen", "Settings"):
             self.shortcuts[name].setAutoRepeat(False)
 
+        escape = self.escape = QShortcut(QKeySequence(Qt.Key_Escape), self)
+        escape.activated.connect(lambda: self.set_full_screen(False))
+        escape.setEnabled(False)
+        self.bar = FullScreenBar(actions, self)
+        self.bar.seek.connect(lambda time: self.go(self.cuts.pos(time)))
         self.toolbar = Toolbar(actions)
-        self.buttons = self.toolbar.buttons
+        self.export_button = ExportButton(actions)
+        self.buttons = {**self.toolbar.buttons, **self.export_button.buttons}
         self.time = self.toolbar.time
-        self.result = QLabel()
+        self.result = self.toolbar.result
         self.volume = Volume(self.options["volume"], self.options["muted"])
         self.volume.changed.connect(self.apply_volume)
         self.apply_volume()
@@ -112,10 +126,10 @@ class Editor(QWidget):
         layout.addWidget(self.toolbar)
         layout.addWidget(self.timeline)
         # Equal sides keep the version in the middle.
-        bottom = QGridLayout()
+        bottom = self.bottom = QGridLayout()
         bottom.addWidget(self.volume, 0, 0, Qt.AlignLeft)
         bottom.addWidget(self.about, 0, 1)
-        bottom.addWidget(self.result, 0, 2, Qt.AlignRight)
+        bottom.addWidget(self.export_button, 0, 2, Qt.AlignRight)
         bottom.setColumnStretch(0, 1)
         bottom.setColumnStretch(2, 1)
         layout.addLayout(bottom)
@@ -156,6 +170,7 @@ class Editor(QWidget):
 
     def open_other(self, path):
         """Another video was opened while this window was already there."""
+        self.set_full_screen(False)
         self.setWindowState(self.windowState() & ~Qt.WindowMinimized)
         self.raise_()
         self.activateWindow()
@@ -186,7 +201,8 @@ class Editor(QWidget):
             self.updater.check()
 
     def update_available(self, version):
-        if QApplication.activeModalWidget() or QApplication.activePopupWidget() or self.timeline.busy():
+        if (self.full_screen or self.timeline.busy()
+                or QApplication.activeModalWidget() or QApplication.activePopupWidget()):
             QTimer.singleShot(300, lambda: self.update_available(version))
             return
         self.update_button.setText(f"Update to {version}")
@@ -268,10 +284,36 @@ class Editor(QWidget):
         super().showEvent(event)
         tint_title_bar(self)
 
+    def set_full_screen(self, on):
+        """Only the video and its playback controls, without the removed parts."""
+        if on == self.full_screen:
+            return
+        self.full_screen = on
+        for name, shortcut in self.shortcuts.items():
+            shortcut.setEnabled(not on or name in PLAYBACK)
+        self.escape.setEnabled(on)
+        for part in (self.toolbar, self.timeline, self.about, self.export_button):
+            part.setVisible(not on)
+        if on:
+            self.before = self.windowState(), self.saveGeometry(), self.cuts.hide
+            self.margins = self.layout().contentsMargins()
+            self.layout().setContentsMargins(0, 0, 0, 0)
+            self.cuts.hide = True  # this makes times count only what is kept
+            self.bar.start(self.volume)
+            self.showFullScreen()
+        else:
+            state, _, self.cuts.hide = self.before
+            self.bar.stop()
+            self.bottom.addWidget(self.volume, 0, 0, Qt.AlignLeft)
+            self.layout().setContentsMargins(self.margins)
+            self.setWindowState(state)
+        self.changed()
+
     def closeEvent(self, event):
+        geometry = self.before[1] if self.full_screen else self.saveGeometry()
         try:
             save(volume=self.volume.slider.value(), muted=self.volume.muted,
-                 window=bytes(self.saveGeometry().toBase64()).decode())
+                 window=bytes(geometry.toBase64()).decode())
         except OSError:
             pass  # not worth keeping the window open for
         self.timeline.stop()
@@ -285,7 +327,8 @@ class Editor(QWidget):
     def apply_keys(self):
         for name, key in self.keys.items():
             self.shortcuts[name].setKey(QKeySequence(key))
-        self.toolbar.show_keys(self.keys)
+        for buttons in (self.toolbar, self.export_button, self.bar):
+            buttons.show_keys(self.keys)
 
     def open_settings(self):
         dialog = SettingsDialog(self.keys, self.options, self)
@@ -307,11 +350,11 @@ class Editor(QWidget):
 
     def apply_theme(self):
         """Also runs when Windows switches between light and dark."""
-        self.toolbar.apply_theme()
+        for buttons in (self.toolbar, self.export_button, self.bar):
+            buttons.apply_theme()
         self.volume.apply_theme()
         self.about.setStyleSheet(styled(UPDATE_STYLE))
         tint_title_bar(self)
-        self.result.setStyleSheet(f"color: {color('faint text').name()};")
         self.timeline.update()
 
     def loaded(self, duration):
@@ -359,7 +402,9 @@ class Editor(QWidget):
                 self.settling.start()
 
     def playing_changed(self, playing):
-        self.toolbar.set_icon("Play / Pause", "pause" if playing else "play")
+        self.bar.playing = playing
+        for buttons in (self.toolbar, self.bar):
+            buttons.set_icon("Play / Pause", "pause" if playing else "play")
         if playing:
             self.play_others(self.player.position())
         else:
@@ -389,8 +434,10 @@ class Editor(QWidget):
         self.buttons["Undo"].setEnabled(bool(self.cuts.undos))
         self.buttons["Redo"].setEnabled(bool(self.cuts.redos))
         length = sum(end - start for start, end in self.cuts.kept())
+        self.bar.show_time(self.cuts.time(pos), self.cuts.total())
         self.time.setText(f"{timecode(self.cuts.time(pos))} / {timecode(self.cuts.total())}")
-        self.result.setText(f"Result: {timecode(length)}")
+        self.result.setText(f"Result {timecode(length)}")
+        self.result.setVisible(length != self.cuts.total())  # otherwise the total already says it
 
     def go(self, pos):
         self.last = pos
@@ -515,9 +562,7 @@ class Editor(QWidget):
             if not name:
                 return not_saved()
             output = Path(name)
-            if output.exists() and output.samefile(self.path):
-                QMessageBox.warning(self, "SimpleEdit", "Pick another name: this would overwrite the original.")
-                return not_saved()
+            overwrite = output.exists() and output.samefile(self.path)  # the file window already asked
         dates = {}
         if self.options["keep_dates"]:
             original = QFileInfo(str(self.path))
@@ -527,28 +572,36 @@ class Editor(QWidget):
         # Encode next to the target and swap at the end, so a failed export never destroys a file.
         part = output.with_name(f"{output.stem}.part{output.suffix}")
         total = sum(end - start for start, end in ranges)
-        progress = QProgressDialog("Exporting...", "Cancel", 0, total, self)
-        progress.setWindowTitle("Saving - SimpleEdit")
-        progress.setWindowModality(Qt.WindowModal)
-        progress.setMinimumDuration(0)
-        progress.setAutoClose(False)
-        progress.setAutoReset(False)
-        progress.setValue(0)
+        size = self.video.sink.videoSize()
+        size = (QSize(16, 9) if size.isEmpty() else size).scaled(480, 270, Qt.KeepAspectRatio)
+        progress = ExportProgress(size, total, self)
+        frames = Thumbnails(self.path, round(size.height() * self.devicePixelRatioF()), progress)
+
+        def load_frame(time):
+            _, rest = cut(ranges, min(time, total - 1))
+            frames.load([rest[0][0]])
+
+        frames.loaded.connect(lambda: progress.bar.show_picture(frames.pictures.pop(frames.current)))
+        load_frame(0)
+        progress.show()
         process = QProcess(self)
 
         def read_progress():
             for line in bytes(process.readAllStandardOutput()).decode().splitlines():
                 key, _, value = line.partition("=")
                 if key == "out_time_us" and value.isdigit():
-                    progress.setValue(min(int(value) // 1000, total))
+                    time = min(int(value) // 1000, total)
+                    progress.bar.setValue(time)
+                    load_frame(time)
 
         def finished(code, status):
-            stopped = progress.wasCanceled()
-            progress.close()
+            frames.stop()  # it has the original open, which may get replaced now
+            progress.hide()
+            progress.deleteLater()
             error = bytes(process.readAllStandardError()).decode(errors="replace")[-1500:]
             process.deleteLater()
             try:
-                if not stopped and code == 0 and status == QProcess.NormalExit:
+                if not progress.canceled and code == 0 and status == QProcess.NormalExit:
                     if overwrite:
                         self.replace_original(part, output)
                     else:
@@ -564,11 +617,11 @@ class Editor(QWidget):
                 part.unlink(missing_ok=True)
             except OSError as problem:
                 error = str(problem)
-            if not stopped:
+            if not progress.canceled:
                 QMessageBox.critical(self, "SimpleEdit", f"Export failed:\n{error}")
             not_saved()
 
         process.readyReadStandardOutput.connect(read_progress)
         process.finished.connect(finished)
-        progress.canceled.connect(process.kill)
+        progress.rejected.connect(process.kill)
         process.start(ffmpeg, ffmpeg_args(self.path, ranges, len(self.player.audioTracks()), part, bool(dates)))

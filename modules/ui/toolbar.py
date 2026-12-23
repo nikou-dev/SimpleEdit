@@ -9,6 +9,7 @@ QToolButton { border: none; border-radius: 6px; padding: 7px; }
 QToolButton:hover { background: {hover}; }
 QToolButton:pressed { background: {pressed}; }
 QLabel#time { color: {icon}; }
+QLabel#result { color: {faint text}; }
 QToolButton#play { background: {play}; border-radius: 20px; padding: 9px; }
 QToolButton#play:hover { background: {play hover}; }
 QToolButton#play:disabled { background: {dim}; }
@@ -26,51 +27,18 @@ QToolButton:hover { background: {hover}; }
 """
 
 
-class Toolbar(QWidget):
-    def __init__(self, actions):
-        super().__init__()
+class Buttons(QWidget):
+    """Icon buttons for actions, with the key in the tooltip."""
+    style_sheet = STYLE
+
+    def __init__(self, actions, *args):
+        super().__init__(*args)
         self.actions_by_name = actions
         self.buttons = {}
         self.icons = {}
-        self.time = QLabel()
-        self.time.setObjectName("time")
-
-        tools = QHBoxLayout()
-        for name, icon in (("Undo", "undo"), ("Redo", "redo"), ("Split", "split"), ("Trim start", "trim-start"),
-                           ("Trim end", "trim-end"), ("Remove / Restore", "delete"),
-                           ("Show / Hide removed", "hide-removed")):
-            tools.addWidget(self.button(name, icon))
-        tools.addStretch()
-
-        transport = QHBoxLayout()
-        transport.addWidget(self.button("Previous clip", "step-back"))
-        play = self.button("Play / Pause", "play")
-        play.setObjectName("play")
-        play.setIconSize(QSize(22, 22))
-        transport.addWidget(play)
-        transport.addWidget(self.button("Next clip", "step-forward"))
-
-        right = QHBoxLayout()
-        right.addSpacing(8)
-        right.addWidget(self.time)
-        right.addStretch()
-        export = self.button("Export", "export")
-        export.setObjectName("export")
-        export.setText("  Export")  # Qt has no setting for the gap after the icon
-        export.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
-        right.addWidget(export)
-        right.addWidget(self.button("Settings", "settings"))
-
-        # Equal sides keep the play button in the middle.
-        layout = QGridLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        for column, part in enumerate((tools, transport, right)):
-            layout.addLayout(part, 0, column)
-            layout.setColumnStretch(column, column != 1)
-        self.apply_theme()
 
     def apply_theme(self):
-        self.setStyleSheet(styled(STYLE))
+        self.setStyleSheet(styled(self.style_sheet))
         for name, icon in self.icons.items():
             self.set_icon(name, icon)
 
@@ -92,3 +60,58 @@ class Toolbar(QWidget):
         for name, button in self.buttons.items():
             key = QKeySequence(keys[name]).toString(QKeySequence.NativeText)
             button.setToolTip(f"{name} ({key})" if key else name)
+
+
+class ExportButton(Buttons):
+    def __init__(self, actions):
+        super().__init__(actions)
+        export = self.button("Export", "export")
+        export.setObjectName("export")
+        export.setText("  Export")  # Qt has no setting for the gap after the icon
+        export.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(export)
+        self.apply_theme()
+
+
+class Toolbar(Buttons):
+    def __init__(self, actions):
+        super().__init__(actions)
+        self.time = QLabel()
+        self.time.setObjectName("time")
+        self.result = QLabel()
+        self.result.setObjectName("result")
+        self.result.setToolTip("Length of the exported video")
+
+        tools = QHBoxLayout()
+        for name, icon in (("Undo", "undo"), ("Redo", "redo"), ("Split", "split"), ("Trim start", "trim-start"),
+                           ("Trim end", "trim-end"), ("Remove / Restore", "delete"),
+                           ("Show / Hide removed", "hide-removed")):
+            tools.addWidget(self.button(name, icon))
+        tools.addStretch()
+
+        transport = QHBoxLayout()
+        transport.addWidget(self.button("Previous clip", "step-back"))
+        play = self.button("Play / Pause", "play")
+        play.setObjectName("play")
+        play.setIconSize(QSize(22, 22))
+        transport.addWidget(play)
+        transport.addWidget(self.button("Next clip", "step-forward"))
+
+        right = QHBoxLayout()
+        right.addSpacing(8)
+        right.addWidget(self.time)
+        right.addSpacing(6)
+        right.addWidget(self.result)
+        right.addStretch()
+        right.addWidget(self.button("Settings", "settings"))
+        right.addWidget(self.button("Full screen", "full-screen"))
+
+        # Equal sides keep the play button in the middle.
+        layout = QGridLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        for column, part in enumerate((tools, transport, right)):
+            layout.addLayout(part, 0, column)
+            layout.setColumnStretch(column, column != 1)
+        self.apply_theme()

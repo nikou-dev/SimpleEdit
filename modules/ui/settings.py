@@ -27,6 +27,7 @@ DEFAULT_KEYS = {
     "Forward one frame": "Right",
     "Back one second": "Shift+Left",
     "Forward one second": "Shift+Right",
+    "Full screen": "F",
     "Settings": "Ctrl+,",
 }
 DEFAULT_OPTIONS = {"theme": "System", "ambient": True, "keep_dates": False, "check_updates": True,
@@ -37,7 +38,7 @@ COLUMNS = (
     {
         "Appearance": ["Theme", "Ambient mode"],
         "Playback": ["Play / Pause", "Previous clip", "Next clip", "Back one frame", "Forward one frame",
-                     "Back one second", "Forward one second"],
+                     "Back one second", "Forward one second", "Full screen"],
     },
     {
         "Editing": ["Split", "Trim start", "Trim end", "Remove / Restore", "Show / Hide removed", "Undo", "Redo"],

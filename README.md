@@ -12,10 +12,12 @@ A simple, fast video trimmer for Windows. Right-click a video, choose **Edit in 
 - Drag clips to rearrange them, and merge several into one
 - Timeline with video frames, a waveform for every audio track, time markers, a right-click menu and multi-select (Ctrl+click)
 - Preview that skips the deleted parts, plays every audio track and has its own volume
+- Full screen preview of the finished cut, with playback controls
 - Ambient mode: the space around the video glows in its colors
 - Undo and redo
 - Light and dark mode, following Windows by default
 - Keybinds you can change in the settings
+- Shows the frame being exported while it saves
 - Exports to a new MP4, or overwrites the original and keeps the old one in the Recycle Bin
 - Can keep the dates and details of the original video, if you turn that on in the settings
 - Tells you when there is a new version, and downloads it for you (can be turned off in the settings)
@@ -47,6 +49,7 @@ To uninstall, use Windows Settings > Apps. This also removes your saved settings
 | Left / Right             | One frame back / forward                                           |
 | Shift+Left / Shift+Right | One second back / forward                                          |
 | Ctrl+Left / Ctrl+Right   | Previous / next clip                                               |
+| F                        | Full screen preview; Esc also leaves it                            |
 | Ctrl+S                   | Export                                                             |
 | Ctrl+,                   | Settings                                                           |
 

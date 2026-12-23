@@ -3,16 +3,18 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QSlider, QToolButton, QWidget
 
 from modules.ui.theme import icon, styled
 
-STYLE = """
-QToolButton { border: none; border-radius: 6px; padding: 5px; }
-QToolButton:hover { background: {hover}; }
-QToolButton:pressed { background: {pressed}; }
-QLabel { color: {faint text}; }
+SLIDER = """
 QSlider { height: 20px; }
 QSlider::groove:horizontal { height: 4px; border-radius: 2px; background: {pressed}; }
 QSlider::sub-page:horizontal { height: 4px; border-radius: 2px; background: {icon}; }
 QSlider::sub-page:horizontal:disabled { background: {dim}; }
 QSlider::handle:horizontal { width: 12px; margin: -4px 0; border-radius: 6px; background: {icon}; }
+"""
+STYLE = SLIDER + """
+QToolButton { border: none; border-radius: 6px; padding: 5px; }
+QToolButton:hover { background: {hover}; }
+QToolButton:pressed { background: {pressed}; }
+QLabel { color: {faint text}; }
 """
 
 
