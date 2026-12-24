@@ -1,138 +1,98 @@
 <img src="modules/assets/icon.svg" width="96" alt="">
 
-# SimpleEdit
+# SimpleEdit for Android
 
-A simple, fast video trimmer for Windows. Right-click a video, choose **Edit in SimpleEdit**, cut out what you don't want and export. No projects and no importing.
+A simple, fast video trimmer for your phone. Open or share a video to SimpleEdit, cut out what you don't want and export. No projects and no importing.
 
-![Splitting, removing, rearranging, trimming and exporting a clip in SimpleEdit](.github/demo.gif)
+**[Download the APK](https://github.com/nikou-dev/SimpleEdit/releases/tag/android-v1.1.0)** · Looking for the [Windows version](https://github.com/nikou-dev/SimpleEdit/tree/main)?
+
+![Splitting, deleting, rearranging, trimming and exporting a clip in SimpleEdit for Android](.github/demo.gif)
 
 ## Features
 
 - Trim the start and end, split the clip, and delete or restore parts
 - Drag the sides of a clip to make it shorter or longer, snapping to the playhead
 - Hide the removed parts to focus on the rest
-- Drag clips to rearrange them, and merge several into one
-- Timeline with video frames, a waveform for every audio track, time markers, a right-click menu and multi-select (Ctrl+click)
-- Preview that skips the deleted parts, plays every audio track and has its own volume
-- Full screen preview of the finished cut, with playback controls
+- Hold and drag clips to rearrange them, and merge several into one
+- Timeline with video frames, a waveform and time markers that you can pinch to zoom
+- Layouts for portrait and landscape
+- Preview that skips the deleted parts, also in full screen
 - Ambient mode: the space around the video glows in its colors
 - Undo and redo
-- Light and dark mode, following Windows by default
-- Keybinds you can change in the settings
+- Light and dark mode, following your phone by default
 - Shows the frame being exported while it saves
-- Exports to a new MP4, or overwrites the original and keeps the old one in the Recycle Bin
-- Can keep the dates and details of the original video, if you turn that on in the settings
-- Tells you when there is a new version, and downloads it for you (can be turned off in the settings)
-- One window: opening another clip replaces the current one, and asks first if you have unsaved changes
+- Exports to a new MP4, or replaces the original and moves the old one to the trash
+- Can keep the recording date and location of the original, if you turn that on in the settings
+- Asks first if you have unsaved changes
 
-Opens MP4, MKV, MOV, AVI, WebM, M4V and WMV.
+Opens the video formats that your phone can play.
 
 ## Install
 
-Run `SimpleEdit-Setup.exe`. It needs no admin rights, and Python and FFmpeg are included.
+You need Android 10 or later. Replacing the original needs Android 11.
 
-- **Windows 11 with Developer Mode on:** the entry is in the main right-click menu.
-- **Otherwise:** it is under "Show more options". Turn on Developer Mode in Windows Settings and run the installer again to move it.
+1. Download `SimpleEdit-Android.apk` from the [release](https://github.com/nikou-dev/SimpleEdit/releases/tag/android-v1.1.0) and open it on your phone.
+2. Allow installing from that app when Android asks.
 
-The installer is not signed, so Windows may warn about it the first time.
+The app is not from the Play Store, so Android may warn about it. It does not look for new versions by itself. To update, install the newer APK over the old one.
 
-To uninstall, use Windows Settings > Apps. This also removes your saved settings.
+## Touch controls
 
-There is also a [version for Android](mobile/README.md).
+| Touch                            | What it does                                           |
+| -------------------------------- | ------------------------------------------------------ |
+| Drag the timeline                | Move through the video                                 |
+| Pinch the timeline               | Zoom                                                   |
+| Tap a clip                       | Go there                                               |
+| Drag a yellow side               | Make the clip shorter or longer                        |
+| Hold a clip, then drag           | Put it somewhere else                                  |
+| **Select**, then tap clips       | Pick several to delete, restore or merge               |
+| **‹** and **›** next to the time | One frame back or forward, hold to go on               |
 
-## Default keys
+You can also share, open or edit a video in your gallery and choose SimpleEdit there.
 
-| Key                      | Action                                                             |
-| ------------------------ | ------------------------------------------------------------------ |
-| Space                    | Play / pause                                                       |
-| I / O                    | Trim everything before / after the playhead                        |
-| S                        | Split at the playhead                                              |
-| Delete                   | Delete the selected clips, or restore them if they are all deleted |
-| H                        | Hide or show the removed clips                                     |
-| Ctrl+Z / Ctrl+Y          | Undo / redo                                                        |
-| Left / Right             | One frame back / forward                                           |
-| Shift+Left / Shift+Right | One second back / forward                                          |
-| Ctrl+Left / Ctrl+Right   | Previous / next clip                                               |
-| F                        | Full screen preview; Esc also leaves it                            |
-| Ctrl+S                   | Export                                                             |
-| Ctrl+,                   | Settings                                                           |
+## Different from the Windows version
 
-Settings, volume and window size are saved in `%LOCALAPPDATA%\SimpleEdit\settings.json`.
+- Exports use the video encoder of the phone instead of FFmpeg: H.264, aiming for at least the bitrate of the original. HDR becomes SDR.
+- With several audio tracks, only one is played, shown and exported.
+- No keybinds and no update check. The volume buttons of the phone set the volume.
+- Ambient mode uses the frames of the timeline, so it changes in steps.
 
-## Run from source
+## Build it yourself
 
-You need Windows 10 or 11, [Python 3.11](https://www.python.org/downloads/) and [FFmpeg](https://www.gyan.dev/ffmpeg/builds/) on PATH. In PowerShell, in this folder:
+You need Node 22, JDK 17 and the Android SDK, which comes with [Android Studio](https://developer.android.com/studio). In the `mobile` folder:
 
-```powershell
-python -m pip install PySide6
-python simpleedit.py video.mp4
+```
+npm ci
+npm run apk        # android/app/build/outputs/apk/release/app-release.apk
+npm run android    # or run it on a connected phone while developing
 ```
 
-To add or remove the right-click entry for this copy:
+To run the tests:
 
-```powershell
-python simpleedit.py --register
-python simpleedit.py --unregister
+```
+npm run typecheck
+npm test
+python tests/compare.py    # checks that cutting works the same as in the Windows version
 ```
 
-The entry points to this folder, so register again if you move it.
+GitHub also builds an APK after every push that changes the app: **Actions > Android app > SimpleEdit-apk**.
 
-To run the tests (they also need `ffprobe`, which comes with FFmpeg):
+For a new version, change `version` in `mobile/package.json` and `mobile/app.json`, raise `versionCode` in `mobile/app.json`, and describe the changes in `.github/android-release.md`. After the push to `android`, GitHub makes the release `android-v` + the version. It is never marked as the latest release, because the Windows version looks there for its updates.
 
-```powershell
-python -m modules.tests.test_simpleedit
-```
-
-## Build the installer
-
-1. Install Python 3.11 and FFmpeg as above. Use a _static_ FFmpeg build, such as "full" or "essentials" from gyan.dev, because only `ffmpeg.exe` is copied into the installer.
-2. Install [NSIS 3](https://nsis.sourceforge.io/Download).
-3. Create a separate Python environment for the build (only needed once):
-
-   ```powershell
-   python -m venv dist\venv
-   dist\venv\Scripts\python -m pip install -r modules\installer\requirements.txt
-   ```
-
-4. Build:
-
-   ```powershell
-   dist\venv\Scripts\python modules\installer\build.py
-   ```
-
-This takes a few minutes and creates:
-
-- `dist\SimpleEdit-Setup.exe`, the installer
-- `dist\SimpleEdit\`, the program without an installer
-
-For a new version, change `VERSION` in `modules/core/version.py` first. Installed copies find the update when the GitHub release has a tag like `v1.4.0` and the file `SimpleEdit-Setup.exe`. After updating, SimpleEdit shows the text of that release once, up to the heading that starts with "Install".
-
-### Rebuild the menu component
-
-The compiled `SimpleEditMenu.dll` is included, so this is only needed after changing `SimpleEditMenu.cpp`. It takes the Visual Studio Build Tools with "Desktop development with C++".
-
-1. Run `python simpleedit.py --unregister`, because Windows may be using the DLL.
-2. Open "x64 Native Tools Command Prompt for VS", go to `modules\windows_menu` and run:
-
-   ```bat
-   cl /LD /O2 /MT /EHsc /W4 /DUNICODE SimpleEditMenu.cpp
-   ```
-
-3. Run `python simpleedit.py --register`.
+The APK is signed with the debug key of the React Native template, which does not work for Google Play.
 
 ## Project layout
 
-| Path                   | What it is                             |
-| ---------------------- | -------------------------------------- |
-| `simpleedit.py`        | Starts the app                         |
-| `modules/ui`           | Window, toolbar, timeline and settings |
-| `modules/core`         | Cutting logic and FFmpeg commands      |
-| `modules/windows_menu` | The right-click entry                  |
-| `modules/installer`    | Build script and installer             |
-| `modules/assets`       | Icons                                  |
-| `modules/tests`        | Tests                                  |
-| `mobile`               | The Android version                    |
+| Path                              | What it is                                                 |
+| --------------------------------- | ---------------------------------------------------------- |
+| `mobile/src/Main.tsx`             | The screen, for portrait and landscape                     |
+| `mobile/src/Timeline.tsx`         | The timeline and its touches                               |
+| `mobile/src/editor.ts`            | Playback and editing                                       |
+| `mobile/src/cuts.ts`              | Cutting logic, the same as `modules/core/cuts.py`          |
+| `mobile/modules/simpleedit-media` | Kotlin: export, frames, waveform and saving to the gallery |
+| `mobile/tests`                    | Tests                                                      |
+| `modules`, `simpleedit.py`        | The Windows version                                        |
 
 ## Credits
 
-Built with Python, [PySide6](https://doc.qt.io/qtforpython-6/) (Qt), [FFmpeg](https://ffmpeg.org/) and NSIS. The installer includes FFmpeg as a separate program under the GNU GPL version 3; its license is in [ffmpeg-license.txt](modules/installer/ffmpeg-license.txt).
+Built with [React Native](https://reactnative.dev/), [Expo](https://expo.dev/) and [Media3](https://developer.android.com/media/media3).

@@ -98,17 +98,22 @@ export function Slider({ value, onChange }: { value: number; onChange: (value: n
   );
 }
 
+export function Title({ text }: { text: string }) {
+  const theme = useTheme();
+  return <Text accessibilityRole="header" style={[styles.title, { color: theme.icon }]}>{text}</Text>;
+}
+
 /** A window over the editor that also fits on a low landscape screen with the keyboard open. */
-export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+export function Sheet({ title, onClose, children, wide }: { title?: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
   const theme = useTheme();
   return (
     <Modal transparent statusBarTranslucent navigationBarTranslucent animationType="fade" onRequestClose={onClose}
       supportedOrientations={['portrait', 'landscape']}>
       <KeyboardAvoidingView behavior="padding" style={styles.backdrop}>
         <Pressable accessibilityLabel="Close" style={StyleSheet.absoluteFill} onPress={onClose} />
-        <View style={[styles.sheet, { backgroundColor: theme.card, borderColor: theme.cardEdge }]}>
+        <View style={[styles.sheet, wide && styles.wide, { backgroundColor: theme.card, borderColor: theme.cardEdge }]}>
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.sheetContent}>
-            <Text accessibilityRole="header" style={[styles.title, { color: theme.icon }]}>{title}</Text>
+            {title && <Title text={title} />}
             {children}
           </ScrollView>
         </View>
@@ -134,6 +139,7 @@ const styles = StyleSheet.create({
   knob: { position: 'absolute', width: 14, height: 14, borderRadius: 7 },
   backdrop: { flex: 1, padding: 20, backgroundColor: 'rgba(0,0,0,0.6)', alignItems: 'center', justifyContent: 'center' },
   sheet: { width: '100%', maxWidth: 440, maxHeight: '100%', borderRadius: 16, borderWidth: 1, overflow: 'hidden' },
+  wide: { width: 'auto', maxWidth: '100%' }, // as wide as what is in it
   sheetContent: { padding: 20, gap: 12 },
   title: { fontSize: 18, fontWeight: '700' },
 });

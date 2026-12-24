@@ -2,7 +2,7 @@ name: Android app
 
 on:
   push:
-    paths: ["mobile/**", ".github/workflows/android.yml"]
+    paths: ["mobile/**", ".github/workflows/android.yml", ".github/android-release.md"]
   workflow_dispatch:
 
 permissions:
@@ -37,3 +37,29 @@ jobs:
         with:
           name: SimpleEdit-apk
           path: mobile/android/app/build/outputs/apk/release/app-release.apk
+
+  # A new version in mobile/package.json becomes a release.
+  release:
+    needs: apk
+    if: github.ref == 'refs/heads/android'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: SimpleEdit-apk
+      - run: |
+          version=$(node -p "require('./mobile/package.json').version")
+          tag="android-v$version"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "$tag is already released"
+            exit 0
+          fi
+          mv app-release.apk SimpleEdit-Android.apk
+          # Not the latest release: the Windows version looks there for its updates.
+          gh release create "$tag" SimpleEdit-Android.apk --target "$GITHUB_SHA" --latest=false \
+            --title "SimpleEdit for Android $version" --notes-file .github/android-release.md
