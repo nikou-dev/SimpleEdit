@@ -1,0 +1,25 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'app.simpleedit'
+version = '1.0.0'
+
+android {
+  namespace "app.simpleedit.media"
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+  }
+}
+
+dependencies {
+  // The same version as in node_modules/expo-video/android/build.gradle
+  def media3 = "1.9.1"
+  implementation "androidx.media3:media3-common:$media3"
+  implementation "androidx.media3:media3-container:$media3"
+  implementation "androidx.media3:media3-effect:$media3"
+  implementation "androidx.media3:media3-muxer:$media3"
+  implementation "androidx.media3:media3-transformer:$media3"
+}

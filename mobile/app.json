@@ -1,0 +1,31 @@
+{
+  "expo": {
+    "name": "SimpleEdit",
+    "slug": "simpleedit",
+    "version": "1.0.0",
+    "orientation": "default",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "backgroundColor": "#1e1e1e",
+    "platforms": ["android"],
+    "android": {
+      "package": "dev.nikou.simpleedit",
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "backgroundColor": "#1d2233",
+        "foregroundImage": "./assets/icon-foreground.png",
+        "monochromeImage": "./assets/icon-monochrome.png"
+      },
+      "blockedPermissions": ["android.permission.SYSTEM_ALERT_WINDOW"],
+      "intentFilters": [
+        { "action": "VIEW", "category": ["DEFAULT"], "data": { "mimeType": "video/*" } },
+        { "action": "EDIT", "category": ["DEFAULT"], "data": { "mimeType": "video/*" } },
+        { "action": "SEND", "category": ["DEFAULT"], "data": { "mimeType": "video/*" } }
+      ]
+    },
+    "plugins": [
+      ["expo-build-properties", { "android": { "minSdkVersion": 29, "buildArchs": ["arm64-v8a", "armeabi-v7a"] } }],
+      ["expo-video", { "supportsBackgroundPlayback": false, "supportsPictureInPicture": false }]
+    ]
+  }
+}

@@ -38,6 +38,8 @@ The installer is not signed, so Windows may warn about it the first time.
 
 To uninstall, use Windows Settings > Apps. This also removes your saved settings.
 
+There is also a [version for Android](mobile/README.md).
+
 ## Default keys
 
 | Key                      | Action                                                             |
@@ -129,6 +131,7 @@ The compiled `SimpleEditMenu.dll` is included, so this is only needed after chan
 | `modules/installer`    | Build script and installer             |
 | `modules/assets`       | Icons                                  |
 | `modules/tests`        | Tests                                  |
+| `mobile`               | The Android version                    |
 
 ## Credits
 
